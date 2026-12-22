@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import worker, { type Env } from "../src/worker/index";
+import worker, { resolveCustomChatEndpoint, type Env } from "../src/worker/index";
 import voiceManifest from "../src/data/voice_manifest.json";
 import personaClientPack from "../src/data/persona_client_pack.json";
+import personaCorpusPool from "../src/data/persona_corpus_pool.json";
 import personaGamePack from "../src/data/persona_game_pack.json";
 import {
   normalizeForFuzzyKey,
@@ -15,10 +18,13 @@ import {
 } from "../src/worker/tts";
 import {
   base64ToUint8,
+  buildChatMessages,
+  buildCustomSftMessages,
   CHAT_MODELS,
   getClientPersonaPack,
   normalizeLaughFingerprint,
   postProcessReply,
+  retrieveCorpusContext,
   retrieveRelevantQuotes,
   stripThinkBlocks,
   uint8ToBase64,
@@ -115,6 +121,59 @@ describe("persona helpers", () => {
     expect(qianyi.quotes.some((q) => q.category === "前姨炸毛")).toBe(true);
   });
 
+  it("retrieves extended corpus lines and desensitized context pairs for novel topics", () => {
+    const sleepMatch = retrieveCorpusContext("最近老是失眠睡不着，脾虚怎么办", {
+      maxLines: 5,
+      maxPairs: 2,
+    });
+    expect(sleepMatch.lines.length + sleepMatch.pairs.length).toBeGreaterThan(0);
+
+    const chatMsgs = buildChatMessages("刚下班好饿，晚上想约人吃火锅顺便聊聊对象", [], 65, 15);
+    expect(chatMsgs[0].role).toBe("system");
+    expect(chatMsgs[0].content).toContain("【延伸真实语料口吻参考");
+    // 1 system + up to 4 few-shot pairs (8 msgs) + 1 final user = 10 msgs
+    expect(chatMsgs.length).toBe(10);
+
+    const unrelated = retrieveCorpusContext("xyzqwerty12345", { maxLines: 5, maxPairs: 2 });
+    expect(unrelated.lines).toEqual([]);
+    expect(unrelated.pairs).toEqual([]);
+    expect(unrelated.threads).toEqual([]);
+  });
+
+  it("joins multi-bubble newline replies with Chinese period and supports history-aware retrieval", () => {
+    const out = postProcessReply("笑死\n蚊子腿也是肉。", "今天赚了点小钱", 65, 15);
+    expect(out.reply).toBe("笑死。蚊子腿也是肉。");
+
+    const keptPunct = postProcessReply("想得美。\n别烦我。", "发点红包", 65, 15);
+    expect(keptPunct.reply).toBe("想得美。别烦我。");
+
+    const msgsWithHistory = buildChatMessages(
+      "那后来呢？",
+      [
+        { role: "user", content: "刚下班好饿，想吃夜宵火锅" },
+        { role: "assistant", content: "我也想吃夜宵。" },
+      ],
+      65,
+      15,
+    );
+    expect(msgsWithHistory[0].role).toBe("system");
+    expect(msgsWithHistory[msgsWithHistory.length - 1]).toEqual({
+      role: "user",
+      content: "那后来呢？",
+    });
+
+    const sftMsgs = buildCustomSftMessages(
+      "晚安",
+      [{ role: "user", content: "还不睡？" }],
+      70,
+      10,
+    );
+    expect(sftMsgs.length).toBe(3);
+    expect(sftMsgs[0].role).toBe("system");
+    expect(sftMsgs[0].content).not.toContain("【输出格式铁律】");
+    expect(sftMsgs[2]).toEqual({ role: "user", content: "晚安" });
+  });
+
   it("round-trips >64KB Uint8Array via chunked base64 without stack overflow", () => {
     const large = new Uint8Array(70 * 1024);
     for (let i = 0; i < large.length; i++) large[i] = i % 251;
@@ -136,6 +195,136 @@ describe("Worker API endpoints", () => {
     expect(json.ok).toBe(true);
     expect(json.name).toBe("向前");
     expect(json.quotesCount).toBe(48);
+    const poolMeta = json.corpusPool as { lines: number; pairs: number; multiturn?: number };
+    expect(poolMeta.lines).toBeGreaterThan(500);
+    expect(poolMeta.pairs).toBeGreaterThan(150);
+    expect(poolMeta.multiturn).toBeGreaterThanOrEqual(40);
+  });
+
+  it("normalizes custom chat endpoints and advertises custom model in /api/health", async () => {
+    expect(resolveCustomChatEndpoint("https://llm.example.com")).toBe(
+      "https://llm.example.com/v1/chat/completions",
+    );
+    expect(resolveCustomChatEndpoint("https://llm.example.com/v1/")).toBe(
+      "https://llm.example.com/v1/chat/completions",
+    );
+    expect(resolveCustomChatEndpoint("https://llm.example.com/api/v1/chat/completions")).toBe(
+      "https://llm.example.com/api/v1/chat/completions",
+    );
+
+    const customEnv: Env = {
+      ...createMockEnv(async () => ({})),
+      CHAT_CUSTOM_API_URL: "https://llm.example.com/v1",
+      CHAT_CUSTOM_MODEL: "xq-qwen2.5-7b-lora",
+    };
+    const res = await worker.fetch(new Request("https://xiangqian.test/api/health"), customEnv);
+    const json = (await res.json()) as { models: { chat: string[] } };
+    expect(json.models.chat[0]).toBe("custom:xq-qwen2.5-7b-lora");
+    expect(json.models.chat.slice(1)).toEqual(CHAT_MODELS);
+  });
+
+  it("POST /api/chat routes to optional custom OpenAI-compatible SFT model when configured", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "今天小赚7k\n蚊子腿也是肉。" } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    try {
+      const env: Env = {
+        ...createMockEnv(async () => {
+          throw new Error("workers_ai_should_not_be_called");
+        }),
+        CHAT_CUSTOM_API_URL: "https://llm.example.com/v1",
+        CHAT_CUSTOM_API_KEY: "secret-test-key",
+        CHAT_CUSTOM_MODEL: "xq-lora-v1",
+        CHAT_CUSTOM_PROMPT_MODE: "sft",
+      };
+      const res = await worker.fetch(
+        new Request("https://xiangqian.test/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: "今天战绩怎么样",
+            history: [{ role: "user", content: "刚收盘" }],
+          }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as Record<string, unknown>;
+      expect(json.ok).toBe(true);
+      expect(json.fallback).toBe(false);
+      expect(json.modelUsed).toBe("custom:xq-lora-v1");
+      expect(json.reply).toBe("今天小赚7k。蚊子腿也是肉。");
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = fetchSpy.mock.calls[0] ?? [];
+      expect(calledUrl).toBe("https://llm.example.com/v1/chat/completions");
+      const sentHeaders = calledInit?.headers as Record<string, string>;
+      expect(sentHeaders.Authorization).toBe("Bearer secret-test-key");
+      const sentBody = JSON.parse(String(calledInit?.body)) as {
+        model: string;
+        messages: Array<{ role: string; content: string }>;
+      };
+      expect(sentBody.model).toBe("xq-lora-v1");
+      expect(sentBody.messages[0].content).not.toContain("【输出格式铁律】");
+      expect(sentBody.messages.length).toBe(3);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("POST /api/chat falls back to Workers AI when custom model fails with 503 or throws", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("overloaded", { status: 503 }))
+      .mockRejectedValueOnce(new Error("custom_timeout"));
+    try {
+      const env: Env = {
+        ...createMockEnv(async () => ({
+          response: JSON.stringify({
+            reply: "东边不亮西边亮。",
+            emotion: "talk",
+            blockRiskDelta: -2,
+            moodDelta: 4,
+            quotedCatchphrase: "东边不亮西边亮。",
+          }),
+        })),
+        CHAT_CUSTOM_API_URL: "https://llm.example.com",
+        CHAT_CUSTOM_MODEL: "xq-lora-v1",
+      };
+
+      const r1 = await worker.fetch(
+        new Request("https://xiangqian.test/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: "今天绿了" }),
+        }),
+        env,
+      );
+      expect(r1.status).toBe(200);
+      const j1 = (await r1.json()) as Record<string, unknown>;
+      expect(j1.modelUsed).toBe("@cf/qwen/qwen3.8-27b");
+      expect(j1.fallback).toBe(false);
+
+      const r2 = await worker.fetch(
+        new Request("https://xiangqian.test/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: "今天又绿了" }),
+        }),
+        env,
+      );
+      expect(r2.status).toBe(200);
+      const j2 = (await r2.json()) as Record<string, unknown>;
+      expect(j2.modelUsed).toBe("@cf/qwen/qwen3.8-27b");
+      expect(j2.fallback).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("GET /api/persona omits raw systemPrompt/fewShotExamples and contains zero PII", async () => {
@@ -420,6 +609,157 @@ describe("TTS helpers and /api/tts endpoint", () => {
     expect(raw).not.toMatch(/\b1[3-9]\d{9}\b/);
     expect(raw).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
     expect(raw).not.toMatch(/[A-Za-z]:\\\\/);
+  });
+
+  it("persona_corpus_pool.json is populated and contains zero PII, @mentions, or bare 2-char 哈哈", () => {
+    expect(personaCorpusPool.lines.length).toBeGreaterThan(500);
+    expect(personaCorpusPool.pairs.length).toBeGreaterThan(150);
+    const raw = JSON.stringify(personaCorpusPool);
+    expect(raw).not.toMatch(/wxid_[a-z0-9_]+/i);
+    expect(raw).not.toMatch(/dzwlq0808/i);
+    expect(raw).not.toMatch(/\d{6,}@chatroom/i);
+    expect(raw).not.toMatch(/\b1[3-9]\d{9}\b/);
+    expect(raw).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    expect(raw).not.toMatch(/https?:\/\//i);
+    expect(raw).not.toMatch(/@[A-Za-z0-9\u4e00-\u9fff]/);
+    expect(raw).not.toMatch(/[A-Za-z]:\\\\/);
+    for (const line of personaCorpusPool.lines) {
+      expect(line.t).not.toMatch(/(?<!哈)哈哈(?!哈)/);
+    }
+    for (const pair of personaCorpusPool.pairs) {
+      expect(pair.a).not.toMatch(/(?<!哈)哈哈(?!哈)/);
+    }
+  });
+
+  it("dataset/xiangqian_pairs.jsonl has valid SFT schema, 48/48 iconic coverage, authentic replies, and zero PII", () => {
+    const corpusRaw = readFileSync(resolve(process.cwd(), "dataset/xiangqian_corpus.jsonl"), "utf-8");
+    const corpusSet = new Set(
+      corpusRaw
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => (JSON.parse(line) as { text: string }).text),
+    );
+
+    const pairsRaw = readFileSync(resolve(process.cwd(), "dataset/xiangqian_pairs.jsonl"), "utf-8");
+    expect(pairsRaw).not.toMatch(/wxid_[a-z0-9_]+/i);
+    expect(pairsRaw).not.toMatch(/dzwlq0808/i);
+    expect(pairsRaw).not.toMatch(/\d{6,}@chatroom/i);
+    expect(pairsRaw).not.toMatch(/\b1[3-9]\d{9}\b/);
+    expect(pairsRaw).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    expect(pairsRaw).not.toMatch(/https?:\/\//i);
+    expect(pairsRaw).not.toMatch(/@[A-Za-z0-9\u4e00-\u9fff]/);
+
+    const rows = pairsRaw
+      .trim()
+      .split(/\r?\n/)
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            id: string;
+            context_abstract: boolean;
+            messages: Array<{ role: string; content: string }>;
+          },
+      );
+    expect(rows.length).toBeGreaterThanOrEqual(350);
+
+    const pairAssistants = new Set<string>();
+    for (const row of rows) {
+      expect(row.context_abstract).toBe(true);
+      expect(row.messages).toHaveLength(2);
+      expect(row.messages[0].role).toBe("user");
+      expect(row.messages[1].role).toBe("assistant");
+      expect(row.messages[0].content.trim().length).toBeGreaterThanOrEqual(4);
+      expect(corpusSet.has(row.messages[1].content)).toBe(true);
+      expect(row.messages[1].content).not.toMatch(/(?<!哈)哈哈(?!哈)/);
+      pairAssistants.add(row.messages[1].content);
+    }
+
+    for (const quote of personaGamePack.iconicQuotes) {
+      expect(pairAssistants.has(quote.text)).toBe(true);
+    }
+  });
+
+  it("dataset/xiangqian_multiturn.jsonl and persona_corpus_pool.threads have valid schema, authentic replies, and zero PII", () => {
+    const corpusRaw = readFileSync(resolve(process.cwd(), "dataset/xiangqian_corpus.jsonl"), "utf-8");
+    const corpusSet = new Set(
+      corpusRaw
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => (JSON.parse(line) as { text: string }).text),
+    );
+
+    const mtRaw = readFileSync(
+      resolve(process.cwd(), "dataset/xiangqian_multiturn.jsonl"),
+      "utf-8",
+    );
+    expect(mtRaw).not.toMatch(/wxid_[a-z0-9_]+/i);
+    expect(mtRaw).not.toMatch(/dzwlq0808/i);
+    expect(mtRaw).not.toMatch(/\d{6,}@chatroom/i);
+    expect(mtRaw).not.toMatch(/\b1[3-9]\d{9}\b/);
+    expect(mtRaw).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    expect(mtRaw).not.toMatch(/https?:\/\//i);
+    expect(mtRaw).not.toMatch(/@[A-Za-z0-9\u4e00-\u9fff]/);
+    expect(mtRaw).not.toMatch(/(?<!\d)\d{6}(?!\d)/);
+    expect(mtRaw).not.toMatch(/[A-Za-z]:\\\\/);
+
+    const rows = mtRaw
+      .trim()
+      .split(/\r?\n/)
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            id: string;
+            turn_count: number;
+            xq_line_count: number;
+            context_abstract: boolean;
+            messages: Array<{ role: string; content: string }>;
+          },
+      );
+    expect(rows.length).toBeGreaterThanOrEqual(180);
+    const deepRows = rows.filter((r) => r.turn_count >= 3);
+    expect(deepRows.length).toBeGreaterThanOrEqual(120);
+
+    for (const row of rows) {
+      expect(row.context_abstract).toBe(true);
+      expect(row.messages.length).toBeGreaterThanOrEqual(4);
+      expect(row.messages.length % 2).toBe(0);
+      expect(row.turn_count).toBe(row.messages.length / 2);
+      let lineCount = 0;
+      for (let i = 0; i < row.messages.length; i++) {
+        const msg = row.messages[i];
+        expect(msg.role).toBe(i % 2 === 0 ? "user" : "assistant");
+        expect(msg.content.trim().length).toBeGreaterThan(0);
+        if (msg.role === "assistant") {
+          const subs = msg.content.split("\n");
+          expect(subs.length).toBeGreaterThanOrEqual(1);
+          expect(subs.length).toBeLessThanOrEqual(3);
+          lineCount += subs.length;
+          for (const sub of subs) {
+            expect(corpusSet.has(sub)).toBe(true);
+            expect(sub).not.toMatch(/(?<!哈)哈哈(?!哈)/);
+          }
+        }
+      }
+      expect(row.xq_line_count).toBe(lineCount);
+    }
+
+    const threads = personaCorpusPool.threads ?? [];
+    expect(threads.length).toBeGreaterThanOrEqual(40);
+    const threadsRaw = JSON.stringify(threads);
+    expect(threadsRaw).not.toMatch(/wxid_[a-z0-9_]+/i);
+    expect(threadsRaw).not.toMatch(/dzwlq0808/i);
+    expect(threadsRaw).not.toMatch(/\d{6,}@chatroom/i);
+    expect(threadsRaw).not.toMatch(/\b1[3-9]\d{9}\b/);
+    expect(threadsRaw).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    expect(threadsRaw).not.toMatch(/https?:\/\//i);
+    expect(threadsRaw).not.toMatch(/@[A-Za-z0-9\u4e00-\u9fff]/);
+    expect(threadsRaw).not.toMatch(/(?<!\d)\d{6}(?!\d)/);
+    expect(threadsRaw).not.toMatch(/[A-Za-z]:\\\\/);
+    for (const th of threads) {
+      expect(th.m.length).toBe(4);
+      expect(th.m[1]).not.toMatch(/(?<!哈)哈哈(?!哈)/);
+      expect(th.m[3]).not.toMatch(/(?<!哈)哈哈(?!哈)/);
+    }
   });
 
   it("GET /api/health advertises tts engines with and without live clone hook", async () => {

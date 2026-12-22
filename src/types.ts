@@ -32,6 +32,35 @@ export interface FewShotExample {
   emotion: Emotion;
 }
 
+export interface CorpusPoolLine {
+  t: string;
+  c: string;
+  e: Emotion;
+}
+
+export interface CorpusPoolPair {
+  u: string;
+  a: string;
+  c: string;
+  e: Emotion;
+}
+
+export interface CorpusPoolThread {
+  c: string;
+  e: Emotion;
+  m: string[];
+}
+
+export interface PersonaCorpusPool {
+  version: number;
+  sourceCorpusCount: number;
+  sourcePairsCount: number;
+  sourceMultiturnCount?: number;
+  lines: CorpusPoolLine[];
+  pairs: CorpusPoolPair[];
+  threads?: CorpusPoolThread[];
+}
+
 export interface IconicQuote {
   id: string;
   text: string;
@@ -120,6 +149,11 @@ export interface HealthApiResponse {
     tts?: string[];
   };
   quotesCount: number;
+  corpusPool?: {
+    lines: number;
+    pairs: number;
+    multiturn?: number;
+  };
 }
 
 export interface VoiceManifest {

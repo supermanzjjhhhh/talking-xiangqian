@@ -1,14 +1,20 @@
 import rawPack from "../data/persona_game_pack.json";
+import rawCorpusPool from "../data/persona_corpus_pool.json";
 import type {
   ChatTurn,
+  CorpusPoolLine,
+  CorpusPoolPair,
+  CorpusPoolThread,
   Emotion,
   FewShotExample,
   IconicQuote,
   PersonaClientPack,
+  PersonaCorpusPool,
   PersonaPack,
 } from "../types";
 
 export const personaPack = rawPack as PersonaPack;
+export const personaCorpusPool = rawCorpusPool as PersonaCorpusPool;
 
 export const CHAT_MODELS: string[] = [
   "@cf/qwen/qwen3.8-27b",
@@ -138,8 +144,99 @@ export function validateChatPayload(body: unknown): ValidatedChatInput | null {
   return { message, history, mood, blockRisk };
 }
 
+function stripForIndex(text: string): string {
+  return text
+    .replace(/\[[^\]]+\]/g, "")
+    .replace(/[\s。，,！？!?.…~～、：:“”"'（）()]+/g, "")
+    .toLowerCase();
+}
+
+function buildCorpusBigrams(text: string): Set<string> {
+  const cleaned = stripForIndex(text);
+  const grams = new Set<string>();
+  for (let i = 0; i < cleaned.length - 1; i++) {
+    const g = cleaned.slice(i, i + 2);
+    if (/[\u4e00-\u9fff]/.test(g)) {
+      grams.add(g);
+    }
+  }
+  return grams;
+}
+
+const STOP_BIGRAMS = new Set<string>([
+  "不是",
+  "什么",
+  "一个",
+  "怎么",
+  "可以",
+  "真的",
+  "没有",
+  "觉得",
+  "这个",
+  "那个",
+  "就是",
+  "还是",
+  "我们",
+  "你们",
+  "自己",
+  "现在",
+  "一下",
+  "这么",
+  "那么",
+  "感觉",
+  "知道",
+  "一样",
+  "时候",
+  "如果",
+  "因为",
+  "所以",
+  "虽然",
+  "但是",
+  "其实",
+  "应该",
+  "可能",
+  "已经",
+  "一直",
+  "今天",
+  "昨天",
+  "明天",
+  "最近",
+  "平时",
+  "大家",
+  "前姐",
+  "向前",
+  "有点",
+  "不会",
+  "不要",
+  "是否",
+  "是不是",
+]);
+
+interface IndexedPoolLine {
+  item: CorpusPoolLine;
+  bigrams: Set<string>;
+  normText: string;
+  lower: string;
+}
+
+interface IndexedPoolPair {
+  item: CorpusPoolPair;
+  userBigrams: Set<string>;
+  allBigrams: Set<string>;
+  normAsst: string;
+  lowerCombined: string;
+}
+
+interface IndexedPoolThread {
+  item: CorpusPoolThread;
+  userBigrams: Set<string>;
+  allBigrams: Set<string>;
+  normAssts: string[];
+  lowerCombined: string;
+}
+
 function buildBigrams(text: string): Set<string> {
-  const cleaned = text.replace(/\s+/g, "").toLowerCase();
+  const cleaned = stripForIndex(text);
   const grams = new Set<string>();
   for (let i = 0; i < cleaned.length - 1; i++) {
     grams.add(cleaned.slice(i, i + 2));
@@ -147,12 +244,228 @@ function buildBigrams(text: string): Set<string> {
   return grams;
 }
 
+const indexedPoolLines: IndexedPoolLine[] = personaCorpusPool.lines.map((item) => ({
+  item,
+  bigrams: buildCorpusBigrams(item.t),
+  normText: stripForIndex(item.t),
+  lower: `${item.t} ${item.c}`.toLowerCase(),
+}));
+
+const indexedPoolPairs: IndexedPoolPair[] = personaCorpusPool.pairs.map((item) => {
+  const userBigrams = buildCorpusBigrams(item.u);
+  const allBigrams = new Set<string>(userBigrams);
+  for (const g of buildCorpusBigrams(item.a)) allBigrams.add(g);
+  return {
+    item,
+    userBigrams,
+    allBigrams,
+    normAsst: stripForIndex(item.a),
+    lowerCombined: `${item.u} ${item.a} ${item.c}`.toLowerCase(),
+  };
+});
+
+const indexedPoolThreads: IndexedPoolThread[] = (personaCorpusPool.threads ?? []).map(
+  (item) => {
+    const userBigrams = new Set<string>();
+    const allBigrams = new Set<string>();
+    const normAssts: string[] = [];
+    for (let i = 0; i < item.m.length; i++) {
+      const part = item.m[i] ?? "";
+      const grams = buildCorpusBigrams(part);
+      for (const g of grams) {
+        allBigrams.add(g);
+        if (i % 2 === 0) userBigrams.add(g);
+      }
+      if (i % 2 === 1) normAssts.push(stripForIndex(part));
+    }
+    return {
+      item,
+      userBigrams,
+      allBigrams,
+      normAssts,
+      lowerCombined: `${item.m.join(" ")} ${item.c}`.toLowerCase(),
+    };
+  },
+);
+
+const corpusBigramIdf = new Map<string, number>();
+{
+  const df = new Map<string, number>();
+  const totalDocs =
+    indexedPoolLines.length + indexedPoolPairs.length + indexedPoolThreads.length;
+  for (const entry of indexedPoolLines) {
+    for (const g of entry.bigrams) {
+      df.set(g, (df.get(g) ?? 0) + 1);
+    }
+  }
+  for (const entry of indexedPoolPairs) {
+    for (const g of entry.allBigrams) {
+      df.set(g, (df.get(g) ?? 0) + 1);
+    }
+  }
+  for (const entry of indexedPoolThreads) {
+    for (const g of entry.allBigrams) {
+      df.set(g, (df.get(g) ?? 0) + 1);
+    }
+  }
+  for (const [gram, count] of df.entries()) {
+    const rawIdf = Math.log((totalDocs + 1) / (count + 1)) + 1;
+    corpusBigramIdf.set(gram, STOP_BIGRAMS.has(gram) ? rawIdf * 0.15 : rawIdf);
+  }
+}
+
+export function retrieveCorpusContext(
+  message: string,
+  options?: {
+    maxLines?: number;
+    maxPairs?: number;
+    maxThreads?: number;
+    recentHistory?: ChatTurn[];
+    excludeNormTexts?: Set<string>;
+  },
+): { lines: CorpusPoolLine[]; pairs: CorpusPoolPair[]; threads: CorpusPoolThread[] } {
+  const maxLines = options?.maxLines ?? 5;
+  const maxPairs = options?.maxPairs ?? 2;
+  const maxThreads = options?.maxThreads ?? 0;
+  const excluded = options?.excludeNormTexts;
+  const lower = message.toLowerCase();
+  const msgBigrams = buildCorpusBigrams(message);
+  const historyBigrams = new Set<string>();
+  const recent = options?.recentHistory ?? [];
+  for (const turn of recent.slice(-2)) {
+    for (const g of buildCorpusBigrams(turn.content)) {
+      if (!msgBigrams.has(g)) historyBigrams.add(g);
+    }
+  }
+
+  if (
+    msgBigrams.size === 0 &&
+    historyBigrams.size === 0 &&
+    !BOOST_KEYWORDS.some((kw) => lower.includes(kw.toLowerCase()))
+  ) {
+    return { lines: [], pairs: [], threads: [] };
+  }
+
+  const matchedBoosts = BOOST_KEYWORDS.filter((kw) => lower.includes(kw.toLowerCase())).map((kw) =>
+    kw.toLowerCase(),
+  );
+
+  const scoredThreads: Array<{ item: CorpusPoolThread; normAssts: string[]; score: number }> = [];
+  if (maxThreads > 0 && indexedPoolThreads.length > 0) {
+    for (const entry of indexedPoolThreads) {
+      if (entry.item.m.length < 4 || entry.item.m.length % 2 !== 0) continue;
+      if (excluded && entry.normAssts.some((na) => excluded.has(na))) continue;
+      let score = 0;
+      for (const kw of matchedBoosts) {
+        if (entry.lowerCombined.includes(kw)) score += 3.5;
+      }
+      for (const gram of msgBigrams) {
+        const w = corpusBigramIdf.get(gram);
+        if (!w) continue;
+        if (entry.userBigrams.has(gram)) {
+          score += w * 1.3;
+        } else if (entry.allBigrams.has(gram)) {
+          score += w * 0.55;
+        }
+      }
+      for (const gram of historyBigrams) {
+        const w = corpusBigramIdf.get(gram);
+        if (!w) continue;
+        if (entry.allBigrams.has(gram)) {
+          score += w * 0.35;
+        }
+      }
+      if (score >= 4.2) {
+        scoredThreads.push({ item: entry.item, normAssts: entry.normAssts, score });
+      }
+    }
+    scoredThreads.sort((a, b) => b.score - a.score);
+  }
+
+  const pickedThreads = scoredThreads.slice(0, maxThreads);
+  const pickedThreadNorms = new Set<string>();
+  for (const t of pickedThreads) {
+    for (const na of t.normAssts) pickedThreadNorms.add(na);
+  }
+
+  const scoredPairs: Array<{ item: CorpusPoolPair; normAsst: string; score: number }> = [];
+  if (maxPairs > 0) {
+    for (const entry of indexedPoolPairs) {
+      if (excluded?.has(entry.normAsst) || pickedThreadNorms.has(entry.normAsst)) continue;
+      let score = 0;
+      for (const kw of matchedBoosts) {
+        if (entry.lowerCombined.includes(kw)) score += 3.5;
+      }
+      for (const gram of msgBigrams) {
+        const w = corpusBigramIdf.get(gram);
+        if (!w) continue;
+        if (entry.userBigrams.has(gram)) {
+          score += w * 1.35;
+        } else if (entry.allBigrams.has(gram)) {
+          score += w * 0.55;
+        }
+      }
+      for (const gram of historyBigrams) {
+        const w = corpusBigramIdf.get(gram);
+        if (!w) continue;
+        if (entry.allBigrams.has(gram)) {
+          score += w * 0.35;
+        }
+      }
+      if (score >= 3.8) {
+        scoredPairs.push({ item: entry.item, normAsst: entry.normAsst, score });
+      }
+    }
+    scoredPairs.sort((a, b) => b.score - a.score);
+  }
+
+  const pickedPairs = scoredPairs.slice(0, maxPairs);
+  const pickedPairNorms = new Set(pickedPairs.map((p) => p.normAsst));
+
+  const scoredLines: Array<{ item: CorpusPoolLine; score: number }> = [];
+  if (maxLines > 0) {
+    for (const entry of indexedPoolLines) {
+      if (
+        excluded?.has(entry.normText) ||
+        pickedPairNorms.has(entry.normText) ||
+        pickedThreadNorms.has(entry.normText)
+      ) {
+        continue;
+      }
+      let score = 0;
+      for (const kw of matchedBoosts) {
+        if (entry.lower.includes(kw)) score += 3.2;
+      }
+      for (const gram of msgBigrams) {
+        if (entry.bigrams.has(gram)) {
+          score += corpusBigramIdf.get(gram) ?? 1.0;
+        }
+      }
+      for (const gram of historyBigrams) {
+        if (entry.bigrams.has(gram)) {
+          score += (corpusBigramIdf.get(gram) ?? 1.0) * 0.35;
+        }
+      }
+      if (score >= 3.5) {
+        scoredLines.push({ item: entry.item, score });
+      }
+    }
+    scoredLines.sort((a, b) => b.score - a.score);
+  }
+
+  return {
+    lines: scoredLines.slice(0, maxLines).map((e) => e.item),
+    pairs: pickedPairs.map((e) => e.item),
+    threads: pickedThreads.map((e) => e.item),
+  };
+}
+
 export function retrieveRelevantQuotes(
   message: string,
   topK = 5,
 ): { quotes: IconicQuote[]; fewShots: FewShotExample[] } {
   const lower = message.toLowerCase();
-  const msgBigrams = buildBigrams(message);
+  const msgBigrams = buildCorpusBigrams(message);
 
   const scoredQuotes = personaPack.iconicQuotes.map((quote) => {
     let score = 0;
@@ -203,6 +516,38 @@ export function retrieveRelevantQuotes(
   return { quotes: topQuotes, fewShots: topShots };
 }
 
+function formatMoodHint(mood: number, blockRisk: number): string {
+  return blockRisk >= 75
+    ? "当前警告：对方已经快踩到你拉黑红线了，语气更冷、更不耐烦，随时准备亮红牌。"
+    : mood >= 78
+      ? "当前状态：心情挺好，嘴上还是不饶人但带点松弛笑意。"
+      : mood <= 35
+        ? "当前状态：有点烦躁，话更短更冲。"
+        : "当前状态：正常闲聊，松弛真实。";
+}
+
+export function buildCustomSftMessages(
+  message: string,
+  history: ChatTurn[],
+  mood: number,
+  blockRisk: number,
+): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  const systemInstruction = [
+    personaPack.systemPrompt,
+    "",
+    `【此刻数值】心情=${mood}/100，拉黑风险=${blockRisk}/100。${formatMoodHint(mood, blockRisk)}`,
+  ].join("\n");
+
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: systemInstruction },
+  ];
+  for (const turn of history.slice(-12)) {
+    messages.push({ role: turn.role, content: turn.content });
+  }
+  messages.push({ role: "user", content: message });
+  return messages;
+}
+
 export function buildChatMessages(
   message: string,
   history: ChatTurn[],
@@ -210,19 +555,33 @@ export function buildChatMessages(
   blockRisk: number,
 ): Array<{ role: "system" | "user" | "assistant"; content: string }> {
   const { quotes, fewShots } = retrieveRelevantQuotes(message, 5);
+  const excludeNormTexts = new Set(quotes.map((q) => stripForIndex(q.text)));
+  const {
+    lines: corpusLines,
+    pairs: corpusPairs,
+    threads: corpusThreads,
+  } = retrieveCorpusContext(message, {
+    maxLines: 5,
+    maxPairs: 2,
+    maxThreads: 1,
+    recentHistory: history.slice(-4),
+    excludeNormTexts,
+  });
 
   const quoteLines = quotes
     .map((q) => `- 「${q.text}」（${q.category} · ${q.emotion}）`)
     .join("\n");
 
-  const moodHint =
-    blockRisk >= 75
-      ? "当前警告：对方已经快踩到你拉黑红线了，语气更冷、更不耐烦，随时准备亮红牌。"
-      : mood >= 78
-        ? "当前状态：心情挺好，嘴上还是不饶人但带点松弛笑意。"
-        : mood <= 35
-          ? "当前状态：有点烦躁，话更短更冲。"
-          : "当前状态：正常闲聊，松弛真实。";
+  const corpusSection =
+    corpusLines.length > 0
+      ? [
+          "",
+          "【延伸真实语料口吻参考（同话题真实发言，仅借鉴节奏与态度，禁止生硬拼凑）】",
+          corpusLines.map((l) => `- 「${l.t}」（${l.c} · ${l.e}）`).join("\n"),
+        ]
+      : [];
+
+  const moodHint = formatMoodHint(mood, blockRisk);
 
   const systemInstruction = [
     personaPack.systemPrompt,
@@ -231,6 +590,7 @@ export function buildChatMessages(
     "",
     "【最相关的真实语录锚点（仅模仿语气节奏，自然化用，不要生硬背诵列表）】",
     quoteLines,
+    ...corpusSection,
     "",
     "【输出格式铁律】",
     "只输出一个合法 JSON 对象，不要 markdown 代码块，不要额外解释，不要思考过程：",
@@ -244,7 +604,43 @@ export function buildChatMessages(
     { role: "system", content: systemInstruction },
   ];
 
+  // Keep total few-shot budget fixed at 4 Q/A turns (8 messages).
+  // If a 2-turn multi-turn thread hits, allocate 2 single-turn pairs + that 2-turn thread.
+  const activeThread = corpusThreads[0];
+  const singleShotLimit = activeThread ? 2 : 4;
+  const combinedShots: FewShotExample[] = [];
+  const seenShotAsst = new Set<string>();
+  if (activeThread) {
+    for (let i = 1; i < activeThread.m.length; i += 2) {
+      seenShotAsst.add(stripForIndex(activeThread.m[i] ?? ""));
+    }
+  }
+  const coreLimit = activeThread
+    ? Math.max(1, singleShotLimit - Math.min(1, corpusPairs.length))
+    : Math.max(2, 4 - corpusPairs.length);
+
+  for (const shot of fewShots.slice(0, coreLimit)) {
+    const norm = stripForIndex(shot.assistant);
+    if (seenShotAsst.has(norm)) continue;
+    seenShotAsst.add(norm);
+    combinedShots.push(shot);
+  }
+  for (const pair of corpusPairs) {
+    if (combinedShots.length >= singleShotLimit) break;
+    const norm = stripForIndex(pair.a);
+    if (seenShotAsst.has(norm)) continue;
+    seenShotAsst.add(norm);
+    combinedShots.push({ user: pair.u, assistant: pair.a, emotion: pair.e });
+  }
   for (const shot of fewShots) {
+    if (combinedShots.length >= singleShotLimit) break;
+    const norm = stripForIndex(shot.assistant);
+    if (seenShotAsst.has(norm)) continue;
+    seenShotAsst.add(norm);
+    combinedShots.push(shot);
+  }
+
+  for (const shot of combinedShots) {
     messages.push({ role: "user", content: shot.user });
     messages.push({
       role: "assistant",
@@ -256,6 +652,27 @@ export function buildChatMessages(
         quotedCatchphrase: null,
       }),
     });
+  }
+
+  if (activeThread) {
+    for (let i = 0; i < activeThread.m.length; i += 2) {
+      const userTurn = activeThread.m[i] ?? "";
+      const asstTurn = activeThread.m[i + 1] ?? "";
+      if (!userTurn || !asstTurn) continue;
+      messages.push({ role: "user", content: userTurn });
+      messages.push({
+        role: "assistant",
+        content: JSON.stringify({
+          reply: asstTurn,
+          emotion: activeThread.e,
+          blockRiskDelta:
+            activeThread.e === "annoyed" ? 12 : activeThread.e === "laugh" ? -4 : 0,
+          moodDelta:
+            activeThread.e === "annoyed" ? -8 : activeThread.e === "laugh" ? 8 : 2,
+          quotedCatchphrase: null,
+        }),
+      });
+    }
   }
 
   for (const turn of history.slice(-12)) {
@@ -299,8 +716,23 @@ function normalizePunctuationAndText(raw: string): string {
     text = text.slice(1, -1).trim();
   }
 
-  // Collapse excessive whitespace/newlines into concise chat line
-  text = text.replace(/\r?\n+/g, " ").replace(/\s{2,}/g, " ").trim();
+  // Join multi-bubble newline replies with Chinese period when needed (enables static clip stitching)
+  const lineParts = text
+    .split(/\r?\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (lineParts.length > 1) {
+    let joined = lineParts[0];
+    for (let i = 1; i < lineParts.length; i++) {
+      const prevChar = joined[joined.length - 1];
+      if (prevChar && !/[。！？?，,、：:；;]/.test(prevChar)) {
+        joined += "。";
+      }
+      joined += lineParts[i];
+    }
+    text = joined;
+  }
+  text = text.replace(/\s{2,}/g, " ").trim();
   // Match real corpus: almost zero '！' and '～'
   text = text.replace(/[!！]+/g, "。").replace(/[~～]+/g, "");
   // Avoid double periods
@@ -548,7 +980,43 @@ export function buildLocalFallbackReply(
   }
 
   const { quotes } = retrieveRelevantQuotes(msg, 3);
-  const chosen = quotes[0] ?? deterministicPick(personaPack.iconicQuotes, `${msg}:${mood}`);
+  const topQuote = quotes[0];
+  const lower = msg.toLowerCase();
+  const quoteHasKeywordHit =
+    topQuote &&
+    topQuote.keywords.some((kw) => lower.includes(kw.toLowerCase()));
+
+  if (!quoteHasKeywordHit) {
+    const { pairs, lines } = retrieveCorpusContext(msg, { maxLines: 1, maxPairs: 1 });
+    if (pairs[0]) {
+      const p = pairs[0];
+      return applyDeterministicTriggers(
+        {
+          reply: normalizePunctuationAndText(p.a),
+          emotion: p.e,
+          blockRiskDelta: p.e === "annoyed" ? 8 : p.e === "laugh" ? -2 : 0,
+          moodDelta: p.e === "annoyed" ? -4 : p.e === "laugh" ? 5 : 1,
+          quotedCatchphrase: findMatchedCatchphrase(p.a, null),
+        },
+        msg,
+      );
+    }
+    if (lines[0]) {
+      const l = lines[0];
+      return applyDeterministicTriggers(
+        {
+          reply: normalizePunctuationAndText(l.t),
+          emotion: l.e,
+          blockRiskDelta: l.e === "annoyed" ? 8 : l.e === "laugh" ? -2 : 0,
+          moodDelta: l.e === "annoyed" ? -4 : l.e === "laugh" ? 5 : 1,
+          quotedCatchphrase: findMatchedCatchphrase(l.t, null),
+        },
+        msg,
+      );
+    }
+  }
+
+  const chosen = topQuote ?? deterministicPick(personaPack.iconicQuotes, `${msg}:${mood}`);
   return applyDeterministicTriggers(
     {
       reply: normalizePunctuationAndText(chosen.text),
