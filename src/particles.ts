@@ -1,0 +1,114 @@
+// Lightweight stage particle effects: lucky square-hole coins, milk tea cups, tap bursts, golden bokeh
+
+export function initAmbientBokeh(container: HTMLElement, count = 14): void {
+  container.innerHTML = "";
+  for (let i = 0; i < count; i++) {
+    const dot = document.createElement("span");
+    dot.className = "bokeh-dot";
+    const size = 4 + Math.random() * 8;
+    dot.style.width = `${size.toFixed(1)}px`;
+    dot.style.height = `${size.toFixed(1)}px`;
+    dot.style.left = `${(Math.random() * 100).toFixed(1)}%`;
+    dot.style.top = `${(Math.random() * 90).toFixed(1)}%`;
+    dot.style.animationDuration = `${(5 + Math.random() * 6).toFixed(2)}s`;
+    dot.style.animationDelay = `${(-Math.random() * 8).toFixed(2)}s`;
+    dot.style.opacity = `${(0.18 + Math.random() * 0.35).toFixed(2)}`;
+    container.appendChild(dot);
+  }
+}
+
+export function spawnCoinRain(layer: HTMLElement, count = 26): void {
+  for (let i = 0; i < count; i++) {
+    const coin = document.createElement("span");
+    coin.className = "fx-coin";
+    const size = 24 + Math.random() * 18;
+    const x = 4 + Math.random() * 92;
+    const delay = Math.random() * 0.55;
+    const duration = 1.45 + Math.random() * 0.95;
+    const spin = (Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 480);
+
+    coin.style.width = `${size.toFixed(0)}px`;
+    coin.style.height = `${size.toFixed(0)}px`;
+    coin.style.left = `${x.toFixed(1)}%`;
+    coin.style.animationDelay = `${delay.toFixed(2)}s`;
+    coin.style.animationDuration = `${duration.toFixed(2)}s`;
+    coin.style.setProperty("--spin", `${spin.toFixed(0)}deg`);
+    coin.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="18" fill="#f5c542" stroke="#c88d17" stroke-width="2.5"/>
+      <circle cx="20" cy="20" r="14" fill="none" stroke="#ffe58a" stroke-width="1.4" opacity="0.8"/>
+      <rect x="14.5" y="14.5" width="11" height="11" rx="1.2" fill="#c92e1e" stroke="#9e6d0d" stroke-width="1.5"/>
+    </svg>`;
+
+    layer.appendChild(coin);
+    window.setTimeout(() => coin.remove(), (delay + duration) * 1000 + 180);
+  }
+}
+
+export function spawnMilkTeaRain(layer: HTMLElement, count = 12): void {
+  for (let i = 0; i < count; i++) {
+    const item = document.createElement("span");
+    item.className = "fx-milktea";
+    const x = 8 + Math.random() * 84;
+    const delay = Math.random() * 0.48;
+    const duration = 1.85 + Math.random() * 0.85;
+    const drift = (Math.random() - 0.5) * 60;
+
+    item.style.left = `${x.toFixed(1)}%`;
+    item.style.animationDelay = `${delay.toFixed(2)}s`;
+    item.style.animationDuration = `${duration.toFixed(2)}s`;
+    item.style.setProperty("--drift", `${drift.toFixed(0)}px`);
+
+    const isTransfer = i % 3 === 0;
+    if (isTransfer) {
+      item.innerHTML = `<span class="fx-transfer-pill">￥20.00</span>`;
+    } else {
+      item.innerHTML = `<svg viewBox="0 0 48 56" width="38" height="44" aria-hidden="true">
+        <path d="M26 2L31 12" stroke="#8f5a38" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M12 15H36L33 49C32.8 51.2 31 53 28.8 53H19.2C17 53 15.2 51.2 15 49L12 15Z" fill="#f7e3c3" stroke="#8f5a38" stroke-width="2"/>
+        <path d="M13 24H35L33 49C32.8 51 31 52.5 28.8 52.5H19.2C17 52.5 15.2 51 15 49L13 24Z" fill="#d9a06a"/>
+        <path d="M10 15C10 12.2 12.2 10 15 10H33C35.8 10 38 12.2 38 15H10Z" fill="#fff8ef" stroke="#8f5a38" stroke-width="2"/>
+        <circle cx="19" cy="46" r="2.6" fill="#442718"/>
+        <circle cx="25" cy="47.5" r="2.8" fill="#442718"/>
+        <circle cx="30" cy="45" r="2.4" fill="#442718"/>
+        <circle cx="22" cy="41.5" r="2.3" fill="#442718"/>
+        <circle cx="28" cy="40.5" r="2.1" fill="#442718"/>
+      </svg>`;
+    }
+
+    layer.appendChild(item);
+    window.setTimeout(() => item.remove(), (delay + duration) * 1000 + 220);
+  }
+}
+
+export function spawnTapBurst(
+  layer: HTMLElement,
+  clientX: number,
+  clientY: number,
+  accent: string,
+): void {
+  const rect = layer.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+
+  const ripple = document.createElement("span");
+  ripple.className = "fx-ripple";
+  ripple.style.left = `${x}px`;
+  ripple.style.top = `${y}px`;
+  ripple.style.borderColor = accent;
+  layer.appendChild(ripple);
+  window.setTimeout(() => ripple.remove(), 520);
+
+  for (let i = 0; i < 6; i++) {
+    const spark = document.createElement("span");
+    spark.className = "fx-spark";
+    const angle = (Math.PI * 2 * i) / 6 + Math.random() * 0.4;
+    const dist = 26 + Math.random() * 24;
+    spark.style.left = `${x}px`;
+    spark.style.top = `${y}px`;
+    spark.style.background = accent;
+    spark.style.setProperty("--dx", `${(Math.cos(angle) * dist).toFixed(1)}px`);
+    spark.style.setProperty("--dy", `${(Math.sin(angle) * dist).toFixed(1)}px`);
+    layer.appendChild(spark);
+    window.setTimeout(() => spark.remove(), 480);
+  }
+}

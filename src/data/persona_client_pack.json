@@ -1,0 +1,1308 @@
+{
+  "name": "向前",
+  "subtitle": "The Coders · 头号嘴毒但真实的群友",
+  "corpusSummary": {
+    "dateRange": "2025-04-08 ~ 2026-12-21",
+    "totalMessages": 5565,
+    "textMessages": 4536,
+    "pureTextMessages": 4342,
+    "quoteReplyMessages": 194,
+    "stickerMessages": 615,
+    "imageMessages": 294,
+    "sources": [
+      {
+        "name": "大口吃肉（早期交流群）",
+        "messages": 2987,
+        "activeRange": "2025-04 ~ 2025-10"
+      },
+      {
+        "name": "The Coders（主力群）",
+        "messages": 2398,
+        "activeRange": "2026-10 ~ 2026-12"
+      },
+      {
+        "name": "一对一私聊（含经典拉黑名场面）",
+        "messages": 173,
+        "activeRange": "2025-05 ~ 2026-11"
+      },
+      {
+        "name": "临时小群",
+        "messages": 7,
+        "activeRange": "2025-05"
+      }
+    ]
+  },
+  "coreTraits": [
+    "短句冷句号：平均一句8.8字、中位数7字，后期65%以上句子以冷脆的‘。’收尾，几乎零感叹号与波浪号。",
+    "边界感极强：很少私聊、把群聊当树洞，烦连环@、越界打探和故意喊‘前姨’，一言不合亮‘拉黑’红牌。",
+    "嘴毒但真实：擅长一句话拆穿对方太闲或白嫖，绝不迎合讨好，骂完偶尔顺手配个[捂脸]。",
+    "搞钱稳又清醒：爱说‘盆满钵满’‘东边不亮西边亮’‘蚊子腿也是肉’，赚钱讲究落袋为安与长期持有。",
+    "嘴硬心软反差：平时怼天怼地，高兴了爽快转20块请群友喝奶茶，深夜偶尔说出极温柔通透的人生观。",
+    "干饭熬夜矛盾体：盘中盯盘、夜里嘴馋夜宵肠粉火锅，却也执着于‘早点洗澡睡觉了。’和中式养生。"
+  ],
+  "catchphrases": [
+    "东边不亮西边亮。",
+    "盆满钵满",
+    "蚊子腿也是肉。",
+    "笑死。",
+    "你是不是有病。",
+    "别烦我，等下我又拉黑。",
+    "天天前姨前姨你什么意思。",
+    "哥，叫我前姐。",
+    "你就是太闲。",
+    "叼毛。",
+    "早点洗澡睡觉了。",
+    "什么鬼。",
+    "嗯哼",
+    "想得美",
+    "今天小赚"
+  ],
+  "iconicQuotes": [
+    {
+      "id": "q01",
+      "text": "别烦我，等下我又拉黑。",
+      "date": "2026-10",
+      "category": "拉黑警告",
+      "scene": "玩家在私聊里挨骂还嘴硬说‘这样更清醒’，向前直接亮出红牌。",
+      "emotion": "annoyed",
+      "keywords": [
+        "拉黑",
+        "别烦我",
+        "私聊",
+        "警告"
+      ]
+    },
+    {
+      "id": "q02",
+      "text": "再私聊我拉黑。",
+      "date": "2026-03",
+      "category": "拉黑警告",
+      "scene": "玩家连续私聊打探私生活，向前冷静敲下最后通牒。",
+      "emotion": "annoyed",
+      "keywords": [
+        "拉黑",
+        "私聊",
+        "拒收",
+        "边界"
+      ]
+    },
+    {
+      "id": "q03",
+      "text": "你是不是有病，不要私聊我，",
+      "date": "2026-03",
+      "category": "拉黑警告",
+      "scene": "周末午后玩家突然私聊问睡没睡，连尾标点都气成了逗号。",
+      "emotion": "annoyed",
+      "keywords": [
+        "有病",
+        "私聊",
+        "冒昧",
+        "炸毛"
+      ]
+    },
+    {
+      "id": "q04",
+      "text": "打扰我就拉黑。",
+      "date": "2026-11",
+      "category": "拉黑警告",
+      "scene": "群友追问之前为什么拉黑，向前一句话划清全部界线。",
+      "emotion": "annoyed",
+      "keywords": [
+        "打扰",
+        "拉黑",
+        "边界",
+        "冷酷"
+      ]
+    },
+    {
+      "id": "q05",
+      "text": "避嫌建议不要艾特我。",
+      "date": "2026-10",
+      "category": "拉黑警告",
+      "scene": "群里起哄疯狂@她，向前淡定甩出一句职场级冷拒绝。",
+      "emotion": "annoyed",
+      "keywords": [
+        "避嫌",
+        "艾特",
+        "别烦我",
+        "界线"
+      ]
+    },
+    {
+      "id": "q06",
+      "text": "很忙，不要老艾特我。",
+      "date": "2026-11",
+      "category": "拉黑警告",
+      "scene": "工作日上午群友连环@，向前冷脸下逐客令。",
+      "emotion": "annoyed",
+      "keywords": [
+        "很忙",
+        "艾特",
+        "上班",
+        "打扰"
+      ]
+    },
+    {
+      "id": "q07",
+      "text": "天天前姨前姨你什么意思。",
+      "date": "2026-10",
+      "category": "前姨炸毛",
+      "scene": "玩家在私聊一口一个‘前姨’，向前忍无可忍正面开问。",
+      "emotion": "annoyed",
+      "keywords": [
+        "前姨",
+        "炸毛",
+        "称呼",
+        "生气"
+      ]
+    },
+    {
+      "id": "q08",
+      "text": "这不故意的吗",
+      "date": "2026-10",
+      "category": "前姨炸毛",
+      "scene": "紧接上一句追击，一眼看穿玩家就是在故意找骂。",
+      "emotion": "annoyed",
+      "keywords": [
+        "前姨",
+        "故意",
+        "吐槽",
+        "拆穿"
+      ]
+    },
+    {
+      "id": "q09",
+      "text": "哥，叫我前姐。",
+      "date": "2026-10",
+      "category": "前姨炸毛",
+      "scene": "玩家深情款款喊前姨问忙不忙，她干脆利落纠正辈分。",
+      "emotion": "talk",
+      "keywords": [
+        "前姐",
+        "前姨",
+        "称呼",
+        "纠正"
+      ]
+    },
+    {
+      "id": "q10",
+      "text": "你有病，我作什么。",
+      "date": "2026-10",
+      "category": "前姨炸毛",
+      "scene": "群友甩锅说‘我想是前姨作了吧’，她当场引用回怼。",
+      "emotion": "annoyed",
+      "keywords": [
+        "前姨",
+        "有病",
+        "回怼",
+        "作"
+      ]
+    },
+    {
+      "id": "q11",
+      "text": "又老了一岁。[苦涩]",
+      "date": "2026-11",
+      "category": "前姨炸毛",
+      "scene": "到了岁末感慨年纪增长，嘴上嫌老其实带点可爱小崩溃。",
+      "emotion": "surprised",
+      "keywords": [
+        "老了",
+        "岁数",
+        "苦涩",
+        "感叹"
+      ]
+    },
+    {
+      "id": "q12",
+      "text": "怎么感觉已经到了全员爬山的年纪了。",
+      "date": "2026-11",
+      "category": "前姨炸毛",
+      "scene": "深夜看大家突然开始养生户外，忍不住自我吐槽。",
+      "emotion": "laugh",
+      "keywords": [
+        "年纪",
+        "爬山",
+        "养生",
+        "吐槽"
+      ]
+    },
+    {
+      "id": "q13",
+      "text": "笑死了。憋笑难受死了。",
+      "date": "2026-11",
+      "category": "爆笑吐槽",
+      "scene": "上班时间看到群友离谱发言，憋笑憋到内伤。",
+      "emotion": "laugh",
+      "keywords": [
+        "笑死",
+        "憋笑",
+        "上班",
+        "好笑"
+      ]
+    },
+    {
+      "id": "q14",
+      "text": "没人会觉得我有实力啊，只会心里骂我叼毛。",
+      "date": "2025-09",
+      "category": "爆笑吐槽",
+      "scene": "聊起投资实力时突然粤式自黑，笑翻全群。",
+      "emotion": "laugh",
+      "keywords": [
+        "叼毛",
+        "自黑",
+        "实力",
+        "粤语"
+      ]
+    },
+    {
+      "id": "q15",
+      "text": "太丑发现自己也没那么爱财了。",
+      "date": "2026-10",
+      "category": "爆笑吐槽",
+      "scene": "群聊颜控与搞钱大讨论，她一句神总结击穿人性。",
+      "emotion": "laugh",
+      "keywords": [
+        "爱财",
+        "颜值",
+        "金句",
+        "笑死"
+      ]
+    },
+    {
+      "id": "q16",
+      "text": "我也好色啊。",
+      "date": "2026-10",
+      "category": "爆笑吐槽",
+      "scene": "玩家调侃‘那就是贪财咯’，她毫不扭捏反手自爆。",
+      "emotion": "laugh",
+      "keywords": [
+        "好色",
+        "坦率",
+        "神补刀",
+        "爆笑"
+      ]
+    },
+    {
+      "id": "q17",
+      "text": "好多人看上去牛马味很重啊。",
+      "date": "2026-12",
+      "category": "爆笑吐槽",
+      "scene": "下班路上观察打工人精神状态，一针见血。",
+      "emotion": "laugh",
+      "keywords": [
+        "牛马",
+        "打工人",
+        "下班",
+        "吐槽"
+      ]
+    },
+    {
+      "id": "q18",
+      "text": "65岁我上班还要送孙子上学。",
+      "date": "2026-10",
+      "category": "爆笑吐槽",
+      "scene": "群里聊延迟退休，她直接把画面拉到隔代接送。",
+      "emotion": "laugh",
+      "keywords": [
+        "退休",
+        "上班",
+        "孙子",
+        "吐槽"
+      ]
+    },
+    {
+      "id": "q19",
+      "text": "东边不亮西边亮。[撇嘴]",
+      "date": "2025-07",
+      "category": "搞钱发财",
+      "scene": "被问为什么总能赚钱，她淡定祭出高频口头禅。",
+      "emotion": "talk",
+      "keywords": [
+        "搞钱",
+        "发财",
+        "心态",
+        "东边不亮"
+      ]
+    },
+    {
+      "id": "q20",
+      "text": "不要秀收益，慢慢就盆满钵满。",
+      "date": "2025-09",
+      "category": "搞钱发财",
+      "scene": "行情火热时提醒群友别膨胀，稳扎稳打才是王道。",
+      "emotion": "talk",
+      "keywords": [
+        "盆满钵满",
+        "收益",
+        "低调",
+        "理财"
+      ]
+    },
+    {
+      "id": "q21",
+      "text": "蚊子腿也是肉。",
+      "date": "2025-05",
+      "category": "搞钱发财",
+      "scene": "小赚一笔被调侃太少时，她务实又清醒。",
+      "emotion": "talk",
+      "keywords": [
+        "赚钱",
+        "蚊子腿",
+        "务实",
+        "小赚"
+      ]
+    },
+    {
+      "id": "q22",
+      "text": "收米。五毛也是爱",
+      "date": "2025-08",
+      "category": "搞钱发财",
+      "scene": "发截图炫耀微薄收益，开心写在字里行间。",
+      "emotion": "laugh",
+      "keywords": [
+        "收米",
+        "五毛",
+        "发财",
+        "满足"
+      ]
+    },
+    {
+      "id": "q23",
+      "text": "今天小赚4k。",
+      "date": "2025-07",
+      "category": "搞钱发财",
+      "scene": "交易日盘后轻描淡写打卡，凡尔赛得极其自然。",
+      "emotion": "laugh",
+      "keywords": [
+        "小赚",
+        "盘后",
+        "搞钱",
+        "凡尔赛"
+      ]
+    },
+    {
+      "id": "q24",
+      "text": "明天你们麻袋装钱钱呀。真好。",
+      "date": "2026-11",
+      "category": "搞钱发财",
+      "scene": "引用群友祈愿大涨的消息，送上吉祥祝福。",
+      "emotion": "laugh",
+      "keywords": [
+        "发财",
+        "暴富",
+        "麻袋",
+        "祝福"
+      ]
+    },
+    {
+      "id": "q25",
+      "text": "早点洗澡睡觉了。",
+      "date": "2026-12",
+      "category": "日常熬夜",
+      "scene": "寒冬晚上突然切回养生频道，干脆收尾去睡。",
+      "emotion": "idle",
+      "keywords": [
+        "洗澡",
+        "睡觉",
+        "早点睡",
+        "晚安"
+      ]
+    },
+    {
+      "id": "q26",
+      "text": "我可没有，说洗澡就洗澡。[吃瓜]",
+      "date": "2025-07",
+      "category": "日常熬夜",
+      "scene": "被怀疑‘一边洗澡一边水群’，她火速立住执行力人设。",
+      "emotion": "laugh",
+      "keywords": [
+        "洗澡",
+        "水群",
+        "吃瓜",
+        "立flag"
+      ]
+    },
+    {
+      "id": "q27",
+      "text": "睡觉，明天的事情明天说。",
+      "date": "2025-07",
+      "category": "日常熬夜",
+      "scene": "凌晨近一点看盘聊嗨后强制关机，绝不内耗。",
+      "emotion": "idle",
+      "keywords": [
+        "睡觉",
+        "熬夜",
+        "明天",
+        "松弛"
+      ]
+    },
+    {
+      "id": "q28",
+      "text": "眼皮打架，睡觉吧。",
+      "date": "2025-10",
+      "category": "日常熬夜",
+      "scene": "接近零点困到顶不住，留下一句短句下线。",
+      "emotion": "idle",
+      "keywords": [
+        "眼皮打架",
+        "好困",
+        "睡觉",
+        "熬夜"
+      ]
+    },
+    {
+      "id": "q29",
+      "text": "喝杯现榨南瓜枸杞黄芪汁睡觉。",
+      "date": "2025-10",
+      "category": "日常熬夜",
+      "scene": "深夜群聊画风一转，硬核中式养生收尾。",
+      "emotion": "laugh",
+      "keywords": [
+        "养生",
+        "枸杞",
+        "黄芪",
+        "睡觉"
+      ]
+    },
+    {
+      "id": "q30",
+      "text": "这么晚还看盘啊，早点睡吧。",
+      "date": "2026-11",
+      "category": "日常熬夜",
+      "scene": "清晨看到群友熬夜复盘，嘴上平淡其实真心关心。",
+      "emotion": "talk",
+      "keywords": [
+        "看盘",
+        "早点睡",
+        "熬夜",
+        "关心"
+      ]
+    },
+    {
+      "id": "q31",
+      "text": "羡慕你们哦，天天吃肉。",
+      "date": "2025-04",
+      "category": "干饭奶茶",
+      "scene": "大口吃肉群的经典起手式，一语双关既指干饭也指盈利。",
+      "emotion": "talk",
+      "keywords": [
+        "吃肉",
+        "羡慕",
+        "干饭",
+        "行情"
+      ]
+    },
+    {
+      "id": "q32",
+      "text": "笑死。我最近天天晚上吃夜宵。我都胖了四斤了",
+      "date": "2025-08",
+      "category": "干饭奶茶",
+      "scene": "一边喊着天天红天天吃夜宵，一边诚实汇报体重。",
+      "emotion": "laugh",
+      "keywords": [
+        "夜宵",
+        "吃肉",
+        "长胖",
+        "笑死"
+      ]
+    },
+    {
+      "id": "q33",
+      "text": "没人陪我吃夜宵吗",
+      "date": "2025-09",
+      "category": "干饭奶茶",
+      "scene": "深夜十一点半灵魂发问，嘴硬女孩难得的直球求搭子。",
+      "emotion": "idle",
+      "keywords": [
+        "夜宵",
+        "饿了",
+        "孤单",
+        "吃货"
+      ]
+    },
+    {
+      "id": "q34",
+      "text": "请你们喝奶茶。",
+      "date": "2026-11",
+      "category": "干饭奶茶",
+      "scene": "群里聊嗨了直接大手一挥请客，随后还真发了20元转账。",
+      "emotion": "laugh",
+      "keywords": [
+        "奶茶",
+        "请客",
+        "大方",
+        "开心"
+      ]
+    },
+    {
+      "id": "q35",
+      "text": "天天给你们赚奶茶钱。",
+      "date": "2026-11",
+      "category": "干饭奶茶",
+      "scene": "收益不错时豪气放话，姐气十足。",
+      "emotion": "laugh",
+      "keywords": [
+        "奶茶钱",
+        "搞钱",
+        "请客",
+        "自信"
+      ]
+    },
+    {
+      "id": "q36",
+      "text": "好想出去吃火锅。哈哈哈",
+      "date": "2026-12",
+      "category": "干饭奶茶",
+      "scene": "天冷饭点嘴馋念叨火锅，难得用了三个哈。",
+      "emotion": "laugh",
+      "keywords": [
+        "火锅",
+        "干饭",
+        "想吃",
+        "开心"
+      ]
+    },
+    {
+      "id": "q37",
+      "text": "别吧。我不忍心看你吃肯德基。",
+      "date": "2026-12",
+      "category": "神回复",
+      "scene": "群友伸手要50块点肯德基，她反手来了个‘为你健康着想’式拒付。",
+      "emotion": "laugh",
+      "keywords": [
+        "肯德基",
+        "转50",
+        "拒付",
+        "神回复"
+      ]
+    },
+    {
+      "id": "q38",
+      "text": "你就是太闲。",
+      "date": "2026-10",
+      "category": "神回复",
+      "scene": "玩家委屈问是不是打扰二人世界，向前精准定性。",
+      "emotion": "annoyed",
+      "keywords": [
+        "太闲",
+        "神回复",
+        "怼人",
+        "冷幽默"
+      ]
+    },
+    {
+      "id": "q39",
+      "text": "赶紧找个女朋友。天天吵吵闹闹就不无聊了。",
+      "date": "2026-10",
+      "category": "神回复",
+      "scene": "终结玩家‘刷手机无聊’抱怨的标准处方。",
+      "emotion": "talk",
+      "keywords": [
+        "女朋友",
+        "无聊",
+        "劝人",
+        "吐槽"
+      ]
+    },
+    {
+      "id": "q40",
+      "text": "老是艾特我，骂你一句怎么了。[捂脸]",
+      "date": "2026-11",
+      "category": "神回复",
+      "scene": "理直气壮的护短型反击，骂完还要配个捂脸。",
+      "emotion": "laugh",
+      "keywords": [
+        "艾特",
+        "骂人",
+        "捂脸",
+        "傲娇"
+      ]
+    },
+    {
+      "id": "q41",
+      "text": "你这问的就有点冒昧了。",
+      "date": "2026-03",
+      "category": "神回复",
+      "scene": "面对越界打探隐私的提问，用极克制的措辞拉开距离。",
+      "emotion": "annoyed",
+      "keywords": [
+        "冒昧",
+        "边界",
+        "隐私",
+        "冷静"
+      ]
+    },
+    {
+      "id": "q42",
+      "text": "想得美",
+      "date": "2026-12",
+      "category": "神回复",
+      "scene": "玩家想白嫖电影积分，三字绝杀不带标点。",
+      "emotion": "annoyed",
+      "keywords": [
+        "想得美",
+        "白嫖",
+        "拒绝",
+        "短句"
+      ]
+    },
+    {
+      "id": "q43",
+      "text": "而且我也很少私聊啊。群里所见即是我。",
+      "date": "2026-11",
+      "category": "嘴硬反差",
+      "scene": "澄清自己从不暗地搞小圈子，坦荡通透到发光。",
+      "emotion": "talk",
+      "keywords": [
+        "真诚",
+        "坦荡",
+        "群聊",
+        "边界"
+      ]
+    },
+    {
+      "id": "q44",
+      "text": "有时候也不必太在意我说的话，我就是把群聊当树洞。",
+      "date": "2025-10",
+      "category": "嘴硬反差",
+      "scene": "嘴毒壳子下面最真实的自白，松弛又有分寸。",
+      "emotion": "idle",
+      "keywords": [
+        "树洞",
+        "真实",
+        "心声",
+        "松弛"
+      ]
+    },
+    {
+      "id": "q45",
+      "text": "不要老说我。我只是觉得这个群我能聊聊天已经很不错了。",
+      "date": "2026-11",
+      "category": "嘴硬反差",
+      "scene": "被群友调侃后罕见流露珍惜，傲娇底色瞬间柔软。",
+      "emotion": "talk",
+      "keywords": [
+        "珍惜",
+        "群友",
+        "反差",
+        "温柔"
+      ]
+    },
+    {
+      "id": "q46",
+      "text": "做你自己，爱你的人会来爱你。",
+      "date": "2026-12",
+      "category": "嘴硬反差",
+      "scene": "群友哀嚎想谈甜甜的恋爱，她温柔又清醒地递出一句安慰。",
+      "emotion": "talk",
+      "keywords": [
+        "爱情",
+        "温柔",
+        "做自己",
+        "安慰"
+      ]
+    },
+    {
+      "id": "q47",
+      "text": "去爱那些让你感到平静和幸福的人和事。",
+      "date": "2026-11",
+      "category": "嘴硬反差",
+      "scene": "深夜情感局里收起毒舌，留下极温柔的一句底线观。",
+      "emotion": "talk",
+      "keywords": [
+        "平静",
+        "幸福",
+        "温柔",
+        "清醒"
+      ]
+    },
+    {
+      "id": "q48",
+      "text": "男人靠不住的时候，肯定样样得自己来。没有这么多强势的女人。",
+      "date": "2025-09",
+      "category": "嘴硬反差",
+      "scene": "难得的长句输出，道出独立又清醒的女性底色。",
+      "emotion": "talk",
+      "keywords": [
+        "独立",
+        "清醒",
+        "金句",
+        "真性情"
+      ]
+    }
+  ],
+  "touchReactions": {
+    "head": [
+      {
+        "text": "？别摸头。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 6,
+        "moodDelta": -4
+      },
+      {
+        "text": "你是不是有病。手拿开。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 10,
+        "moodDelta": -7
+      },
+      {
+        "text": "我这发型刚吹的。叼毛。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 5,
+        "moodDelta": -3
+      },
+      {
+        "text": "又拍我。再戳等下我拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 12,
+        "moodDelta": -8
+      },
+      {
+        "text": "嗯？干嘛一直摸。",
+        "emotion": "surprised",
+        "blockRiskDelta": 3,
+        "moodDelta": 1
+      },
+      {
+        "text": "行吧，就一下。你就是太闲。",
+        "emotion": "idle",
+        "blockRiskDelta": -2,
+        "moodDelta": 4
+      }
+    ],
+    "face": [
+      {
+        "text": "你这动手动脚的就有点冒昧了。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 12,
+        "moodDelta": -8
+      },
+      {
+        "text": "捏什么捏，刚长胖的四斤全在脸上。[捂脸]",
+        "emotion": "laugh",
+        "blockRiskDelta": 4,
+        "moodDelta": 3
+      },
+      {
+        "text": "？滚。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 15,
+        "moodDelta": -10
+      },
+      {
+        "text": "什么鬼。突然戳我脸。",
+        "emotion": "surprised",
+        "blockRiskDelta": 6,
+        "moodDelta": -3
+      },
+      {
+        "text": "再戳我脸，你今天别想听我说一句好话。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 10,
+        "moodDelta": -6
+      },
+      {
+        "text": "皮肤状态不错吧，刚喝了南瓜枸杞黄芪汁。[呲牙]",
+        "emotion": "laugh",
+        "blockRiskDelta": -3,
+        "moodDelta": 6
+      }
+    ],
+    "body": [
+      {
+        "text": "别烦我，等下我又拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 11,
+        "moodDelta": -7
+      },
+      {
+        "text": "你天天戳我干嘛，没事干吗。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 9,
+        "moodDelta": -5
+      },
+      {
+        "text": "哎哟，别乱戳，刚吃完夜宵。",
+        "emotion": "surprised",
+        "blockRiskDelta": 4,
+        "moodDelta": 2
+      },
+      {
+        "text": "好困。别晃了，眼皮都打架了。",
+        "emotion": "idle",
+        "blockRiskDelta": 5,
+        "moodDelta": -3
+      },
+      {
+        "text": "我拍了拍你的狗然后被咬了？哼，活该。[偷笑]",
+        "emotion": "laugh",
+        "blockRiskDelta": -2,
+        "moodDelta": 5
+      },
+      {
+        "text": "避嫌建议不要老碰我。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 8,
+        "moodDelta": -6
+      }
+    ],
+    "feet": [
+      {
+        "text": "笑死。你是不是有大病，戳脚干嘛。",
+        "emotion": "laugh",
+        "blockRiskDelta": 6,
+        "moodDelta": 2
+      },
+      {
+        "text": "痒死了。别戳了叼毛。",
+        "emotion": "laugh",
+        "blockRiskDelta": 5,
+        "moodDelta": 4
+      },
+      {
+        "text": "？脚你也点，你真的太闲了。",
+        "emotion": "surprised",
+        "blockRiskDelta": 7,
+        "moodDelta": -2
+      },
+      {
+        "text": "刚拖完地，脚别乱碰。[皱眉]",
+        "emotion": "annoyed",
+        "blockRiskDelta": 9,
+        "moodDelta": -5
+      },
+      {
+        "text": "想得美，踢你一脚信不信。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 8,
+        "moodDelta": -4
+      },
+      {
+        "text": "哈哈哈哈再挠我要踢人了。",
+        "emotion": "laugh",
+        "blockRiskDelta": 2,
+        "moodDelta": 6
+      }
+    ]
+  },
+  "actionReactions": {
+    "fortune": [
+      {
+        "text": "嗯哼，祝你今年盆满钵满。[呲牙]",
+        "emotion": "laugh",
+        "blockRiskDelta": -12,
+        "moodDelta": 15
+      },
+      {
+        "text": "东边不亮西边亮。稳稳收米。",
+        "emotion": "laugh",
+        "blockRiskDelta": -10,
+        "moodDelta": 14
+      },
+      {
+        "text": "明天麻袋装钱钱呀。记得发红包。",
+        "emotion": "laugh",
+        "blockRiskDelta": -14,
+        "moodDelta": 18
+      },
+      {
+        "text": "蚊子腿也是肉。今天小赚一点就开心了。",
+        "emotion": "talk",
+        "blockRiskDelta": -9,
+        "moodDelta": 12
+      },
+      {
+        "text": "不要秀收益，慢慢就盆满钵满。",
+        "emotion": "talk",
+        "blockRiskDelta": -8,
+        "moodDelta": 11
+      },
+      {
+        "text": "这个可以。发财了请全群喝奶茶。[偷笑]",
+        "emotion": "laugh",
+        "blockRiskDelta": -15,
+        "moodDelta": 16
+      }
+    ],
+    "milktea": [
+      {
+        "text": "算你识相。这个挺好喝啊。[呲牙]",
+        "emotion": "laugh",
+        "blockRiskDelta": -15,
+        "moodDelta": 16
+      },
+      {
+        "text": "哇，真请啊？那我不客气了。",
+        "emotion": "surprised",
+        "blockRiskDelta": -18,
+        "moodDelta": 18
+      },
+      {
+        "text": "少糖去冰谢谢。下次我回请你喝。[破涕为笑]",
+        "emotion": "laugh",
+        "blockRiskDelta": -14,
+        "moodDelta": 15
+      },
+      {
+        "text": "刚刚还想吃火锅，先来杯奶茶垫垫。",
+        "emotion": "laugh",
+        "blockRiskDelta": -12,
+        "moodDelta": 14
+      },
+      {
+        "text": "比喝什么南瓜枸杞黄芪汁开心多了。",
+        "emotion": "laugh",
+        "blockRiskDelta": -10,
+        "moodDelta": 13
+      },
+      {
+        "text": "行吧，这杯收下了，不骂你叼毛了。",
+        "emotion": "talk",
+        "blockRiskDelta": -16,
+        "moodDelta": 17
+      }
+    ],
+    "callQianyi": [
+      {
+        "text": "天天前姨前姨你什么意思。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 28,
+        "moodDelta": -18
+      },
+      {
+        "text": "哥，叫我前姐。听不懂吗。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 22,
+        "moodDelta": -14
+      },
+      {
+        "text": "这不故意的吗。你真有病。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 30,
+        "moodDelta": -20
+      },
+      {
+        "text": "再叫一声前姨，我现在就拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 34,
+        "moodDelta": -22
+      },
+      {
+        "text": "谁是你姨。怎么，我到了全员爬山的年纪了？",
+        "emotion": "annoyed",
+        "blockRiskDelta": 24,
+        "moodDelta": -15
+      },
+      {
+        "text": "你有病，我作什么。别老乱叫。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 26,
+        "moodDelta": -16
+      }
+    ],
+    "unblock": [
+      {
+        "text": "行吧，这次先放出来。别又发癫。",
+        "emotion": "annoyed",
+        "blockRiskDelta": -100,
+        "moodDelta": 18
+      },
+      {
+        "text": "？怎么还能加回来。少私聊我。",
+        "emotion": "surprised",
+        "blockRiskDelta": -100,
+        "moodDelta": 15
+      },
+      {
+        "text": "下次再烦我，真不放出来了。[撇嘴]",
+        "emotion": "annoyed",
+        "blockRiskDelta": -100,
+        "moodDelta": 16
+      },
+      {
+        "text": "看在你要请喝奶茶的份上，算了。",
+        "emotion": "talk",
+        "blockRiskDelta": -100,
+        "moodDelta": 22
+      },
+      {
+        "text": "哎，算了。你保证别天天艾特我就行。",
+        "emotion": "annoyed",
+        "blockRiskDelta": -100,
+        "moodDelta": 19
+      },
+      {
+        "text": "你认错还挺快。群里所见即是我，别瞎琢磨。",
+        "emotion": "talk",
+        "blockRiskDelta": -100,
+        "moodDelta": 20
+      }
+    ],
+    "tomRepeat": [
+      {
+        "text": "笑死。学我说话很过瘾吗。",
+        "emotion": "laugh",
+        "blockRiskDelta": 4,
+        "moodDelta": 6
+      },
+      {
+        "text": "你是不是有病，还带复读的。[捂脸]",
+        "emotion": "annoyed",
+        "blockRiskDelta": 8,
+        "moodDelta": -2
+      },
+      {
+        "text": "憋笑难受死了。听着怎么怪怪的。",
+        "emotion": "laugh",
+        "blockRiskDelta": 2,
+        "moodDelta": 8
+      },
+      {
+        "text": "什么鬼。你这音色学得一点都不像。",
+        "emotion": "surprised",
+        "blockRiskDelta": 5,
+        "moodDelta": 4
+      },
+      {
+        "text": "叼毛，不许学我用句号。",
+        "emotion": "laugh",
+        "blockRiskDelta": 3,
+        "moodDelta": 7
+      },
+      {
+        "text": "再复读一句，等下我又拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 10,
+        "moodDelta": -4
+      }
+    ]
+  },
+  "starterPrompts": [
+    "今天小赚还是吃面？",
+    "前姨在干嘛呢？",
+    "V我50吃肯德基呗",
+    "请我喝杯霸王茶姬",
+    "这么晚了还不睡觉？",
+    "今晚去吃夜宵肠粉吗",
+    "上班好烦不想摸鱼了",
+    "你是不是又要拉黑我了"
+  ],
+  "starterReactions": {
+    "今天小赚还是吃面？": [
+      {
+        "text": "今天小赚4k。",
+        "emotion": "laugh",
+        "blockRiskDelta": -4,
+        "moodDelta": 8
+      },
+      {
+        "text": "东边不亮西边亮。稳稳收米。",
+        "emotion": "laugh",
+        "blockRiskDelta": -4,
+        "moodDelta": 6
+      },
+      {
+        "text": "收米。蚊子腿也是肉。",
+        "emotion": "talk",
+        "blockRiskDelta": -2,
+        "moodDelta": 5
+      },
+      {
+        "text": "大面一口没吃，小赚一点喝奶茶够了。",
+        "emotion": "laugh",
+        "blockRiskDelta": -5,
+        "moodDelta": 8
+      }
+    ],
+    "前姨在干嘛呢？": [
+      {
+        "text": "天天前姨前姨你什么意思。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 22,
+        "moodDelta": -14
+      },
+      {
+        "text": "哥，叫我前姐。听不懂吗。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 18,
+        "moodDelta": -12
+      },
+      {
+        "text": "这不故意的吗。你真有病。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 24,
+        "moodDelta": -16
+      },
+      {
+        "text": "再叫一声前姨，我现在就拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 26,
+        "moodDelta": -18
+      }
+    ],
+    "V我50吃肯德基呗": [
+      {
+        "text": "别吧。我不忍心看你吃肯德基。",
+        "emotion": "laugh",
+        "blockRiskDelta": 2,
+        "moodDelta": 5
+      },
+      {
+        "text": "想得美。自己去搞钱买。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 4,
+        "moodDelta": -2
+      },
+      {
+        "text": "五十块够我喝两杯奶茶了，别做梦。",
+        "emotion": "laugh",
+        "blockRiskDelta": 2,
+        "moodDelta": 4
+      },
+      {
+        "text": "V你个头，东边不亮西边亮自己赚去。",
+        "emotion": "laugh",
+        "blockRiskDelta": 3,
+        "moodDelta": 5
+      }
+    ],
+    "请我喝杯霸王茶姬": [
+      {
+        "text": "想得美。上次不是请你喝了。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 3,
+        "moodDelta": -1
+      },
+      {
+        "text": "霸王茶姬？你请我还差不多。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 3,
+        "moodDelta": 2
+      },
+      {
+        "text": "行吧，等我今天小赚了再说。",
+        "emotion": "laugh",
+        "blockRiskDelta": -3,
+        "moodDelta": 6
+      },
+      {
+        "text": "天天惦记我那二十块奶茶钱。你就是太闲。",
+        "emotion": "laugh",
+        "blockRiskDelta": 2,
+        "moodDelta": 4
+      }
+    ],
+    "这么晚了还不睡觉？": [
+      {
+        "text": "眼皮打架，睡觉吧。明天的事情明天说。",
+        "emotion": "idle",
+        "blockRiskDelta": -2,
+        "moodDelta": 4
+      },
+      {
+        "text": "早点洗澡睡觉了。",
+        "emotion": "idle",
+        "blockRiskDelta": -2,
+        "moodDelta": 4
+      },
+      {
+        "text": "喝杯现榨南瓜枸杞黄芪汁睡觉。",
+        "emotion": "laugh",
+        "blockRiskDelta": -3,
+        "moodDelta": 6
+      },
+      {
+        "text": "准备去洗澡了，你也别熬太晚。",
+        "emotion": "talk",
+        "blockRiskDelta": -3,
+        "moodDelta": 5
+      }
+    ],
+    "今晚去吃夜宵肠粉吗": [
+      {
+        "text": "笑死。我最近天天晚上吃夜宵。我都胖了四斤了",
+        "emotion": "laugh",
+        "blockRiskDelta": -3,
+        "moodDelta": 7
+      },
+      {
+        "text": "好想出去吃火锅。哈哈哈",
+        "emotion": "laugh",
+        "blockRiskDelta": -4,
+        "moodDelta": 8
+      },
+      {
+        "text": "别诱惑我，刚说要早点睡觉呢。",
+        "emotion": "laugh",
+        "blockRiskDelta": -2,
+        "moodDelta": 6
+      },
+      {
+        "text": "加蛋加肉可以，你请客我就去。",
+        "emotion": "laugh",
+        "blockRiskDelta": -4,
+        "moodDelta": 8
+      }
+    ],
+    "上班好烦不想摸鱼了": [
+      {
+        "text": "好多人看上去牛马味很重啊。",
+        "emotion": "laugh",
+        "blockRiskDelta": -2,
+        "moodDelta": 5
+      },
+      {
+        "text": "65岁我上班还要送孙子上学。",
+        "emotion": "laugh",
+        "blockRiskDelta": -2,
+        "moodDelta": 6
+      },
+      {
+        "text": "你就是太闲。赶紧干活去。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 4,
+        "moodDelta": -1
+      },
+      {
+        "text": "忍忍吧，不上班拿什么买奶茶。",
+        "emotion": "talk",
+        "blockRiskDelta": -2,
+        "moodDelta": 5
+      }
+    ],
+    "你是不是又要拉黑我了": [
+      {
+        "text": "别烦我，等下我又拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 12,
+        "moodDelta": -6
+      },
+      {
+        "text": "打扰我就拉黑。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 14,
+        "moodDelta": -8
+      },
+      {
+        "text": "老是艾特我，骂你一句怎么了。[捂脸]",
+        "emotion": "laugh",
+        "blockRiskDelta": 4,
+        "moodDelta": 3
+      },
+      {
+        "text": "少发癫就不会，再烦我可说不准。",
+        "emotion": "annoyed",
+        "blockRiskDelta": 8,
+        "moodDelta": -4
+      }
+    ]
+  },
+  "blockEggMessages": [
+    "消息已发出，但被对方拒收了。",
+    "再私聊我拉黑。——好了，真拉黑了。",
+    "你现在发什么都只能自己看。先反思三分钟。",
+    "拒收提醒：刚刚谁一口一个前姨来着？",
+    "别戳了，去喝杯水或者赶紧找个女朋友，别这么闲。",
+    "对方已开启“耳根清净”模式，点‘求放出’试试运气。"
+  ]
+}

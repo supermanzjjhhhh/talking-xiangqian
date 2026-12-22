@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#9c1b18" />
+    <title>会说话的向前 · Talking Xiangqian</title>
+    <meta
+      name="description"
+      content="嘴毒但真实的群友向前互动小游戏——摸头、送奶茶、发大财、复读机变声、语音聊天与 48 条真实名场面图鉴。"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23c82c1d'/%3E%3Ccircle cx='32' cy='32' r='22' fill='%23f5c542' stroke='%239c1b18' stroke-width='3'/%3E%3Crect x='23' y='23' width='18' height='18' rx='2' fill='%23c82c1d'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Left Desktop Control Panel -->
+      <aside class="side-panel" aria-label="状态与互动面板">
+        <header class="brand-card">
+          <div class="brand-badge">
+            <span class="coin-dot" aria-hidden="true"></span>
+            <span id="corpus-badge">5,565 条真实语料蒸馏</span>
+          </div>
+          <h1 class="brand-title">会说话的向前</h1>
+          <p class="brand-subtitle" id="persona-subtitle">
+            The Coders · 头号嘴毒但真实的群友
+          </p>
+        </header>
+
+        <section class="status-card" aria-label="角色状态">
+          <div class="meter-block">
+            <div class="meter-head">
+              <span class="meter-label">心情值</span>
+              <span class="meter-value" id="mood-display-desktop">😊 65</span>
+            </div>
+            <div class="meter-track" role="progressbar" aria-label="心情值" aria-valuemin="0" aria-valuemax="100" id="mood-bar-role">
+              <div class="meter-fill mood-fill" id="mood-fill-desktop" style="width: 65%"></div>
+            </div>
+          </div>
+
+          <div class="meter-block">
+            <div class="meter-head">
+              <span class="meter-label">拉黑风险值</span>
+              <span class="meter-value risk-text" id="risk-display-desktop">15%</span>
+            </div>
+            <div class="meter-track" role="progressbar" aria-label="拉黑风险值" aria-valuemin="0" aria-valuemax="100" id="risk-bar-role">
+              <div class="meter-fill risk-fill" id="risk-fill-desktop" style="width: 15%"></div>
+            </div>
+            <p class="meter-hint" id="risk-hint">还在安全区，别乱喊前姨。</p>
+          </div>
+        </section>
+
+        <section class="action-card" aria-label="快捷互动">
+          <div class="section-title-row">
+            <span class="section-title">互动道具</span>
+            <span class="tom-chip hidden" id="tom-status-desktop">复读中</span>
+          </div>
+          <div class="action-grid" id="action-grid-desktop">
+            <button type="button" class="action-btn act-fortune" data-action="fortune">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="currentColor" opacity="0.2"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="9" y="9" width="6" height="6" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+              <span>发大财</span>
+            </button>
+            <button type="button" class="action-btn act-milktea" data-action="milktea">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.5 9h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10.5" cy="17.2" r="1" fill="currentColor"/><circle cx="13.5" cy="17.2" r="1" fill="currentColor"/><circle cx="12" cy="14.8" r="1" fill="currentColor"/></svg>
+              <span>送奶茶</span>
+            </button>
+            <button type="button" class="action-btn act-quote" data-action="quote">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14v10H9l-4 3V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 11h6M9 14h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>名场面</span>
+            </button>
+            <button type="button" class="action-btn act-qianyi" data-action="qianyi">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9v5M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span>叫前姨</span>
+            </button>
+            <button type="button" class="action-btn act-tom" data-action="tom" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3M9 20h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>复读机</span>
+            </button>
+            <button type="button" class="action-btn act-codex" data-action="codex">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v17H7.5A2.5 2.5 0 0 0 5 22V5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5 18.5A2.5 2.5 0 0 1 7.5 16H19" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 8h6M9.5 11.5h4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span>图鉴</span>
+            </button>
+          </div>
+          <p class="tap-tip">点帽子、眼镜、T恤或小白鞋都有彩蛋。</p>
+        </section>
+
+        <section class="utility-row" aria-label="音频与记录控制">
+          <button type="button" class="util-btn" id="btn-mute-desktop" aria-label="静音开关" title="静音开关">
+            <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17.5 8.5a5 5 0 0 1 0 7M19.8 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span id="mute-label-desktop">有声</span>
+          </button>
+          <button type="button" class="util-btn" id="btn-voice-desktop" aria-label="选择语音音色" title="语音音色">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <span>音色</span>
+          </button>
+          <button type="button" class="util-btn" id="btn-drawer-desktop" aria-label="展开或收起聊天记录" title="聊天记录">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            <span>记录</span>
+          </button>
+        </section>
+      </aside>
+
+      <!-- Center Character Stage + Ergonomic Composer -->
+      <main class="center-column">
+        <div class="stage-frame" id="stage-frame">
+          <div class="stage" id="stage" data-emotion="idle">
+            <img
+              class="stage-bg"
+              src="/images/bg_red_fortune.webp"
+              alt="你得发个大财红色喜庆墙面背景"
+              draggable="false"
+            />
+            <div class="bokeh-layer" id="bokeh-layer" aria-hidden="true"></div>
+            <div class="danger-flash" id="danger-flash" aria-hidden="true"></div>
+
+            <!-- Mobile-only compact frosted Top HUD -->
+            <div class="hud-mobile" aria-label="角色状态栏">
+              <div class="hud-pill-info">
+                <span class="hud-name">向前</span>
+                <span class="hud-mood" id="mood-display-mobile">😊 65</span>
+                <div class="hud-risk-wrap">
+                  <span class="hud-risk-label">拉黑</span>
+                  <div class="hud-risk-track">
+                    <div class="hud-risk-fill risk-fill" id="risk-fill-mobile" style="width: 15%"></div>
+                  </div>
+                  <span class="hud-risk-num risk-text" id="risk-display-mobile">15%</span>
+                </div>
+              </div>
+              <div class="hud-actions">
+                <button type="button" class="hud-icon-btn" id="btn-mute-mobile" aria-label="静音开关">
+                  <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+                <button type="button" class="hud-icon-btn" id="btn-voice-mobile" aria-label="选择音色">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+                </button>
+                <button type="button" class="hud-icon-btn" id="btn-drawer-mobile" aria-label="聊天记录">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Floating Speech Bubble tucked cleanly above her bucket hat -->
+            <div class="speech-bubble-wrap" id="speech-bubble-wrap" aria-live="polite">
+              <div class="speech-bubble" id="speech-bubble">
+                <span class="speech-typing hidden" id="speech-typing">
+                  <span>向前正在输入</span>
+                  <i class="dot"></i><i class="dot"></i><i class="dot"></i>
+                </span>
+                <p class="speech-text" id="speech-text">别烦我，有话快说。</p>
+                <div class="speech-meta hidden" id="speech-meta"></div>
+              </div>
+              <span class="speech-tail" aria-hidden="true"></span>
+            </div>
+
+            <!-- Talking Tom Mode live indicator badge -->
+            <div class="tom-stage-pill hidden" id="tom-stage-pill" aria-live="polite">
+              <span class="pulse-dot"></span>
+              <span id="tom-stage-text">复读机已开启 · 录完变声学舌</span>
+            </div>
+
+            <!-- Character Rig (all 5 transparent WebP sprites preloaded for 0ms flicker-free swaps) -->
+            <div class="char-rig" id="char-rig">
+              <div class="char-sprite-box" id="char-sprite-box">
+                <div class="char-shadow" aria-hidden="true"></div>
+                <img class="char-sprite is-active" data-sprite="idle" src="/images/char_idle.webp" alt="向前 待机站姿" draggable="false" />
+                <img class="char-sprite" data-sprite="talk" src="/images/char_talk.webp" alt="向前 说话姿态" draggable="false" />
+                <img class="char-sprite" data-sprite="laugh" src="/images/char_laugh.webp" alt="向前 大笑点赞" draggable="false" />
+                <img class="char-sprite" data-sprite="annoyed" src="/images/char_annoyed.webp" alt="向前 无语抱胸" draggable="false" />
+                <img class="char-sprite" data-sprite="surprised" src="/images/char_surprised.webp" alt="向前 惊讶捂帽" draggable="false" />
+
+                <!-- Accessible Direct Body Hit-Zones -->
+                <button type="button" class="hit-zone zone-head" data-zone="head" aria-label="摸向前的渔夫帽和头"></button>
+                <button type="button" class="hit-zone zone-face" data-zone="face" aria-label="戳向前的脸和眼镜"></button>
+                <button type="button" class="hit-zone zone-body" data-zone="body" aria-label="拍向前的T恤和胳膊"></button>
+                <button type="button" class="hit-zone zone-feet" data-zone="feet" aria-label="点向前的小白鞋"></button>
+              </div>
+            </div>
+
+            <!-- Particle FX Layer -->
+            <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
+
+            <!-- Iconic WeChat 100% Block Easter Egg Overlay -->
+            <div class="block-overlay hidden" id="block-overlay" role="dialog" aria-modal="false" aria-labelledby="block-pill-text">
+              <div class="block-card">
+                <div class="wx-rejected-preview" id="wx-rejected-preview">
+                  <span class="wx-excl" aria-hidden="true">!</span>
+                  <span class="wx-rejected-msg" id="block-last-msg">前姨在干嘛呢？</span>
+                </div>
+                <div class="wx-system-pill" id="block-pill-text">消息已发出，但被对方拒收了。</div>
+                <p class="block-egg-note" id="block-egg-note"></p>
+                <button type="button" class="unblock-btn" id="btn-unblock">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M5.5 9h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10.5" cy="17" r="1.1" fill="currentColor"/><circle cx="13.5" cy="17" r="1.1" fill="currentColor"/><circle cx="12" cy="14.6" r="1.1" fill="currentColor"/></svg>
+                  <span>递杯20块奶茶认错 / 求放出来</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Action Strip (mobile) + Starter Chips + Voice/Text Composer -->
+        <section class="composer-dock" aria-label="发送消息与语音互动">
+          <div class="action-strip-mobile" id="action-strip-mobile">
+            <button type="button" class="pill-act act-fortune" data-action="fortune">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="9" y="9" width="6" height="6" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+              <span>发大财</span>
+            </button>
+            <button type="button" class="pill-act act-milktea" data-action="milktea">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M5.5 9h13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+              <span>送奶茶</span>
+            </button>
+            <button type="button" class="pill-act act-quote" data-action="quote">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14v10H9l-4 3V7z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+              <span>名场面</span>
+            </button>
+            <button type="button" class="pill-act act-qianyi" data-action="qianyi">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 9v5M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span>叫前姨</span>
+            </button>
+            <button type="button" class="pill-act act-tom" data-action="tom" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+              <span>复读机</span>
+            </button>
+            <button type="button" class="pill-act act-codex" data-action="codex">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v17H7.5A2.5 2.5 0 0 0 5 22V5.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+              <span>图鉴</span>
+            </button>
+          </div>
+
+          <div class="starter-row" id="starter-row" aria-label="快捷开场白"></div>
+
+          <form class="composer-bar" id="chat-form" autocomplete="off">
+            <button
+              type="button"
+              class="mic-btn"
+              id="btn-mic"
+              aria-label="点击开始语音聊天"
+              title="点击开始录音，再点发送"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="10.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span class="mic-bars hidden" id="mic-bars" aria-hidden="true">
+                <i></i><i></i><i></i><i></i>
+              </span>
+            </button>
+            <input
+              type="text"
+              id="chat-input"
+              class="chat-input"
+              maxlength="500"
+              placeholder="跟向前说点啥，或者点左边麦说话…"
+              aria-label="输入消息"
+            />
+            <button type="submit" class="send-btn" id="btn-send">发送</button>
+          </form>
+        </section>
+      </main>
+
+      <!-- Right Collapsible WeChat-Style Chat Drawer -->
+      <aside class="chat-panel" id="chat-panel" aria-label="聊天记录抽屉">
+        <header class="chat-panel-header">
+          <div class="chat-panel-title-wrap">
+            <span class="online-dot" aria-hidden="true"></span>
+            <div>
+              <h2 class="chat-panel-title">The Coders · 向前</h2>
+              <p class="chat-panel-sub" id="chat-count-label">已互动 0 条</p>
+            </div>
+          </div>
+          <div class="chat-panel-tools">
+            <button type="button" class="icon-ghost-btn" id="btn-reset" aria-label="重置状态和聊天记录" title="重置对话">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" class="icon-ghost-btn" id="btn-close-drawer" aria-label="收起聊天记录" title="收起">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="chat-list" id="chat-list" role="log" aria-live="polite"></div>
+
+        <footer class="chat-panel-foot">
+          <span class="foot-note">嘴上冷淡但偶尔请喝奶茶 · 聊嗨了小心被拉黑</span>
+        </footer>
+      </aside>
+    </div>
+
+    <div class="drawer-backdrop hidden" id="drawer-backdrop" aria-hidden="true"></div>
+
+    <!-- Voice Selector Popover -->
+    <div class="popover hidden" id="voice-popover" role="dialog" aria-label="语音音色设置">
+      <div class="popover-head">
+        <h3>前姐声线与音色设置</h3>
+        <button type="button" class="icon-ghost-btn" id="btn-close-voice" aria-label="关闭音色弹窗">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p class="popover-desc" id="voice-popover-desc">前姐全量真声克隆（预蒸馏语录 + 自由聊天新句实时合成），云端晓雨自动兜底。</p>
+      <select id="voice-select" class="voice-select" aria-label="选择语音声线"></select>
+      <div class="popover-actions">
+        <button type="button" class="secondary-btn" id="btn-test-voice">试听一句</button>
+        <button type="button" class="primary-btn" id="btn-save-voice">完成</button>
+      </div>
+    </div>
+
+    <!-- Iconic Quotes Codex Modal (48 Quotes) -->
+    <div class="modal-overlay hidden" id="codex-modal" role="dialog" aria-modal="true" aria-labelledby="codex-title">
+      <div class="modal-sheet">
+        <header class="modal-head">
+          <div>
+            <h2 id="codex-title">名场面图鉴 <span class="codex-count" id="codex-count">(48)</span></h2>
+            <p class="modal-sub">点击任意一条语录，向前会当场切换表情演绎给你看。</p>
+          </div>
+          <button type="button" class="icon-ghost-btn modal-close" id="btn-close-codex" aria-label="关闭图鉴">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="codex-controls">
+          <input
+            type="search"
+            id="codex-search"
+            class="codex-search"
+            placeholder="搜索关键词：拉黑、前姨、奶茶、发财、火锅…"
+            aria-label="搜索名场面语录"
+          />
+          <div class="codex-tabs" id="codex-tabs" role="tablist" aria-label="语录分类"></div>
+        </div>
+
+        <div class="codex-grid" id="codex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Non-blocking Toast -->
+    <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

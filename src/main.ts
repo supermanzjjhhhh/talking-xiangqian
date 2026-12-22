@@ -1,0 +1,1191 @@
+import { AudioEngine, normalizeForFuzzyKey, type MicRecordingSession } from "./audio";
+import personaClientRaw from "./data/persona_client_pack.json";
+import {
+  initAmbientBokeh,
+  spawnCoinRain,
+  spawnMilkTeaRain,
+  spawnTapBurst,
+} from "./particles";
+import "./style.css";
+import type {
+  ChatApiResponse,
+  Emotion,
+  IconicQuote,
+  PersonaClientPack,
+  ReactionItem,
+  SttApiResponse,
+  TouchZone,
+  UiMessage,
+} from "./types";
+
+const STORAGE_KEY = "talking-xiangqian:v1";
+
+interface PersistedState {
+  mood: number;
+  blockRisk: number;
+  messages: UiMessage[];
+  muted: boolean;
+  voiceURI: string;
+  tomMode: boolean;
+  drawerCollapsed: boolean;
+  lastRejectedMsg: string;
+}
+
+const DEFAULT_PERSISTED: PersistedState = {
+  mood: 65,
+  blockRisk: 15,
+  messages: [],
+  muted: false,
+  voiceURI: "auto",
+  tomMode: false,
+  drawerCollapsed: false,
+  lastRejectedMsg: "前姨在干嘛呢？",
+};
+
+function makeId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `msg-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function loadState(): PersistedState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PERSISTED };
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      mood: typeof parsed.mood === "number" ? clamp(parsed.mood, 0, 100) : 65,
+      blockRisk:
+        typeof parsed.blockRisk === "number" ? clamp(parsed.blockRisk, 0, 100) : 15,
+      messages: Array.isArray(parsed.messages) ? parsed.messages.slice(-40) : [],
+      muted: Boolean(parsed.muted),
+      voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
+      tomMode: Boolean(parsed.tomMode),
+      drawerCollapsed: Boolean(parsed.drawerCollapsed),
+      lastRejectedMsg:
+        typeof parsed.lastRejectedMsg === "string" && parsed.lastRejectedMsg
+          ? parsed.lastRejectedMsg
+          : "前姨在干嘛呢？",
+    };
+  } catch {
+    return { ...DEFAULT_PERSISTED };
+  }
+}
+
+function saveState(state: PersistedState): void {
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...state,
+        messages: state.messages.slice(-40),
+      }),
+    );
+  } catch {
+    // Ignore storage quota/private mode errors
+  }
+}
+
+function moodEmoji(mood: number, blocked: boolean): string {
+  if (blocked) return "🚫";
+  if (mood >= 82) return "😆";
+  if (mood >= 65) return "😊";
+  if (mood >= 45) return "😐";
+  if (mood >= 28) return "😒";
+  return "😠";
+}
+
+function riskHintText(risk: number): string {
+  if (risk >= 100) return "已拉黑。快递杯20块奶茶求放出。";
+  if (risk >= 75) return "高危警报，随时亮红牌拒收。";
+  if (risk >= 45) return "开始皱眉了，少戳脸少乱喊。";
+  return "还在安全区，别乱喊前姨。";
+}
+
+function formatTime(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function pickNonRepeating<T>(items: T[], lastIndexKey: string, tracker: Map<string, number>): T {
+  if (items.length === 1) return items[0];
+  const prev = tracker.get(lastIndexKey) ?? -1;
+  let idx = Math.floor(Math.random() * items.length);
+  if (idx === prev) {
+    idx = (idx + 1) % items.length;
+  }
+  tracker.set(lastIndexKey, idx);
+  return items[idx];
+}
+
+// ---------- Grab DOM References ----------
+const appShell = document.getElementById("app") as HTMLDivElement;
+const stage = document.getElementById("stage") as HTMLDivElement;
+const charSpriteBox = document.getElementById("char-sprite-box") as HTMLDivElement;
+const bokehLayer = document.getElementById("bokeh-layer") as HTMLDivElement;
+const fxLayer = document.getElementById("fx-layer") as HTMLDivElement;
+const dangerFlash = document.getElementById("danger-flash") as HTMLDivElement;
+
+const corpusBadge = document.getElementById("corpus-badge") as HTMLSpanElement;
+const personaSubtitle = document.getElementById("persona-subtitle") as HTMLParagraphElement;
+
+const moodDisplayDesktop = document.getElementById("mood-display-desktop") as HTMLSpanElement;
+const moodFillDesktop = document.getElementById("mood-fill-desktop") as HTMLDivElement;
+const moodBarRole = document.getElementById("mood-bar-role") as HTMLDivElement;
+const riskDisplayDesktop = document.getElementById("risk-display-desktop") as HTMLSpanElement;
+const riskFillDesktop = document.getElementById("risk-fill-desktop") as HTMLDivElement;
+const riskBarRole = document.getElementById("risk-bar-role") as HTMLDivElement;
+const riskHint = document.getElementById("risk-hint") as HTMLParagraphElement;
+
+const moodDisplayMobile = document.getElementById("mood-display-mobile") as HTMLSpanElement;
+const riskDisplayMobile = document.getElementById("risk-display-mobile") as HTMLSpanElement;
+const riskFillMobile = document.getElementById("risk-fill-mobile") as HTMLDivElement;
+
+const speechBubbleWrap = document.getElementById("speech-bubble-wrap") as HTMLDivElement;
+const speechTyping = document.getElementById("speech-typing") as HTMLSpanElement;
+const speechText = document.getElementById("speech-text") as HTMLParagraphElement;
+const speechMeta = document.getElementById("speech-meta") as HTMLDivElement;
+
+const tomStatusDesktop = document.getElementById("tom-status-desktop") as HTMLSpanElement;
+const tomStagePill = document.getElementById("tom-stage-pill") as HTMLDivElement;
+const tomStageText = document.getElementById("tom-stage-text") as HTMLSpanElement;
+
+const blockOverlay = document.getElementById("block-overlay") as HTMLDivElement;
+const blockLastMsg = document.getElementById("block-last-msg") as HTMLSpanElement;
+const blockEggNote = document.getElementById("block-egg-note") as HTMLParagraphElement;
+const btnUnblock = document.getElementById("btn-unblock") as HTMLButtonElement;
+
+const starterRow = document.getElementById("starter-row") as HTMLDivElement;
+const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
+const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
+const micBars = document.getElementById("mic-bars") as HTMLSpanElement;
+const micBarEls = Array.from(micBars.querySelectorAll("i"));
+
+const chatList = document.getElementById("chat-list") as HTMLDivElement;
+const chatCountLabel = document.getElementById("chat-count-label") as HTMLParagraphElement;
+const btnReset = document.getElementById("btn-reset") as HTMLButtonElement;
+const btnCloseDrawer = document.getElementById("btn-close-drawer") as HTMLButtonElement;
+const btnDrawerDesktop = document.getElementById("btn-drawer-desktop") as HTMLButtonElement;
+const btnDrawerMobile = document.getElementById("btn-drawer-mobile") as HTMLButtonElement;
+const drawerBackdrop = document.getElementById("drawer-backdrop") as HTMLDivElement;
+
+const btnMuteDesktop = document.getElementById("btn-mute-desktop") as HTMLButtonElement;
+const muteLabelDesktop = document.getElementById("mute-label-desktop") as HTMLSpanElement;
+const btnMuteMobile = document.getElementById("btn-mute-mobile") as HTMLButtonElement;
+const btnVoiceDesktop = document.getElementById("btn-voice-desktop") as HTMLButtonElement;
+const btnVoiceMobile = document.getElementById("btn-voice-mobile") as HTMLButtonElement;
+
+const voicePopover = document.getElementById("voice-popover") as HTMLDivElement;
+const voicePopoverDesc = document.getElementById("voice-popover-desc") as HTMLParagraphElement;
+const voiceSelect = document.querySelector<HTMLSelectElement>("#voice-select")!;
+const btnCloseVoice = document.getElementById("btn-close-voice") as HTMLButtonElement;
+const btnTestVoice = document.getElementById("btn-test-voice") as HTMLButtonElement;
+const btnSaveVoice = document.getElementById("btn-save-voice") as HTMLButtonElement;
+
+const codexModal = document.getElementById("codex-modal") as HTMLDivElement;
+const codexCount = document.getElementById("codex-count") as HTMLSpanElement;
+const codexSearch = document.getElementById("codex-search") as HTMLInputElement;
+const codexTabs = document.getElementById("codex-tabs") as HTMLDivElement;
+const codexGrid = document.getElementById("codex-grid") as HTMLDivElement;
+const btnCloseCodex = document.getElementById("btn-close-codex") as HTMLButtonElement;
+
+const toastEl = document.getElementById("toast") as HTMLDivElement;
+
+const spriteEls = new Map<Emotion, HTMLImageElement>();
+stage.querySelectorAll<HTMLImageElement>(".char-sprite").forEach((img) => {
+  const key = img.dataset.sprite as Emotion | undefined;
+  if (key) spriteEls.set(key, img);
+});
+
+// ---------- Runtime State ----------
+const audio = new AudioEngine();
+const persisted = loadState();
+const pickTracker = new Map<string, number>();
+
+const persona: PersonaClientPack = personaClientRaw as PersonaClientPack;
+let currentEmotion: Emotion = "idle";
+let isBusy = false;
+let isRecording = false;
+let activeMicSession: MicRecordingSession | null = null;
+let toastTimer: number | null = null;
+let emotionRevertTimer: number | null = null;
+let activeCodexCategory = "全部";
+let codexQuery = "";
+
+audio.setMuted(persisted.muted);
+audio.setPreferredVoice(persisted.voiceURI);
+
+// ---------- UI Helpers ----------
+function showToast(message: string, ms = 2600): void {
+  toastEl.textContent = message;
+  toastEl.classList.remove("hidden");
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastEl.classList.add("hidden");
+  }, ms);
+}
+
+function showSprite(sprite: Emotion): void {
+  spriteEls.forEach((el, key) => {
+    el.classList.toggle("is-active", key === sprite);
+  });
+}
+
+function setEmotion(emotion: Emotion, autoRevertMs = 0): void {
+  currentEmotion = emotion;
+  stage.dataset.emotion = emotion;
+  showSprite(emotion);
+  if (emotionRevertTimer !== null) {
+    window.clearTimeout(emotionRevertTimer);
+    emotionRevertTimer = null;
+  }
+  if (autoRevertMs > 0 && emotion !== "idle" && persisted.blockRisk < 100) {
+    emotionRevertTimer = window.setTimeout(() => {
+      if (persisted.blockRisk < 100 && !stage.classList.contains("is-speaking")) {
+        currentEmotion = "idle";
+        stage.dataset.emotion = "idle";
+        showSprite("idle");
+      }
+    }, autoRevertMs);
+  }
+}
+
+function triggerTapBounce(): void {
+  charSpriteBox.classList.remove("tap-bounce");
+  void charSpriteBox.offsetWidth;
+  charSpriteBox.classList.add("tap-bounce");
+}
+
+function triggerDangerFlash(): void {
+  dangerFlash.classList.remove("is-flashing");
+  void dangerFlash.offsetWidth;
+  dangerFlash.classList.add("is-flashing");
+}
+
+function updateSpeechBubble(text: string, metaText?: string | null): void {
+  speechTyping.classList.add("hidden");
+  speechText.classList.remove("hidden");
+  speechText.textContent = text;
+
+  if (metaText) {
+    speechMeta.textContent = metaText;
+    speechMeta.classList.remove("hidden");
+  } else {
+    speechMeta.textContent = "";
+    speechMeta.classList.add("hidden");
+  }
+
+  speechBubbleWrap.classList.remove("pop");
+  void speechBubbleWrap.offsetWidth;
+  speechBubbleWrap.classList.add("pop");
+}
+
+function setTypingBubble(active: boolean): void {
+  if (active) {
+    speechText.classList.add("hidden");
+    speechMeta.classList.add("hidden");
+    speechTyping.classList.remove("hidden");
+  } else {
+    speechTyping.classList.add("hidden");
+    speechText.classList.remove("hidden");
+  }
+}
+
+function speakWithLipSync(text: string, baseEmotion: Emotion): void {
+  audio.speak(
+    text,
+    {
+      onStart: () => {
+        stage.classList.add("is-speaking");
+      },
+      onMouthPulse: (open) => {
+        if (baseEmotion === "idle" || baseEmotion === "talk") {
+          showSprite(open ? "talk" : "idle");
+        } else {
+          showSprite(baseEmotion);
+        }
+      },
+      onEnd: () => {
+        stage.classList.remove("is-speaking");
+        showSprite(persisted.blockRisk >= 100 ? "annoyed" : currentEmotion);
+      },
+    },
+    { emotion: baseEmotion },
+  );
+}
+
+function syncMeters(): void {
+  const blocked = persisted.blockRisk >= 100;
+  const emoji = moodEmoji(persisted.mood, blocked);
+
+  moodDisplayDesktop.textContent = `${emoji} ${persisted.mood}`;
+  moodDisplayMobile.textContent = `${emoji} ${persisted.mood}`;
+  moodFillDesktop.style.width = `${persisted.mood}%`;
+  moodBarRole.setAttribute("aria-valuenow", String(persisted.mood));
+
+  const riskLevelClass =
+    persisted.blockRisk >= 75 ? "danger" : persisted.blockRisk >= 45 ? "warn" : "";
+
+  riskDisplayDesktop.textContent = `${persisted.blockRisk}%`;
+  riskDisplayMobile.textContent = `${persisted.blockRisk}%`;
+  riskFillDesktop.style.width = `${persisted.blockRisk}%`;
+  riskFillMobile.style.width = `${persisted.blockRisk}%`;
+  riskBarRole.setAttribute("aria-valuenow", String(persisted.blockRisk));
+
+  for (const el of [riskFillDesktop, riskFillMobile, riskDisplayDesktop, riskDisplayMobile]) {
+    el.classList.remove("warn", "danger");
+    if (riskLevelClass) el.classList.add(riskLevelClass);
+  }
+  riskHint.textContent = riskHintText(persisted.blockRisk);
+
+  stage.classList.toggle("is-blocked", blocked);
+  if (blocked) {
+    blockOverlay.classList.remove("hidden");
+    blockLastMsg.textContent = persisted.lastRejectedMsg || "前姨在干嘛呢？";
+    if (!blockEggNote.textContent && persona) {
+      const notes = persona.blockEggMessages.slice(1);
+      blockEggNote.textContent =
+        notes.length > 0 ? pickNonRepeating(notes, "blockNote", pickTracker) : "";
+    }
+    setEmotion("annoyed");
+  } else {
+    blockOverlay.classList.add("hidden");
+  }
+}
+
+function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
+  const wasBlocked = persisted.blockRisk >= 100;
+  persisted.blockRisk = clamp(persisted.blockRisk + blockRiskDelta, 0, 100);
+  persisted.mood = clamp(persisted.mood + moodDelta, 0, 100);
+  syncMeters();
+  saveState(persisted);
+
+  if (!wasBlocked && persisted.blockRisk >= 100) {
+    audio.playBlockAlarm();
+    appendMessage({
+      role: "system",
+      content: "消息已发出，但被对方拒收了。",
+    });
+    if (persona) {
+      const notes = persona.blockEggMessages.slice(1);
+      blockEggNote.textContent =
+        notes.length > 0 ? pickNonRepeating(notes, "blockNote", pickTracker) : "";
+    }
+    return true;
+  }
+  return false;
+}
+
+function syncMuteUI(): void {
+  const muted = audio.isMuted();
+  muteLabelDesktop.textContent = muted ? "静音" : "有声";
+  document.querySelectorAll(".icon-sound-on").forEach((el) => {
+    el.classList.toggle("hidden", muted);
+  });
+  document.querySelectorAll(".icon-sound-off").forEach((el) => {
+    el.classList.toggle("hidden", !muted);
+  });
+}
+
+function syncTomUI(): void {
+  const active = persisted.tomMode;
+  document.querySelectorAll<HTMLButtonElement>('[data-action="tom"]').forEach((btn) => {
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  tomStatusDesktop.classList.toggle("hidden", !active);
+  tomStagePill.classList.toggle("hidden", !active);
+  btnMic.classList.toggle("is-tom", active);
+  if (active) {
+    tomStageText.textContent = "复读机已开启 · 点麦克风录完变声学舌";
+  }
+}
+
+function syncDrawerUI(): void {
+  appShell.classList.toggle("drawer-collapsed", persisted.drawerCollapsed);
+}
+
+function appendMessage(
+  msg: Omit<UiMessage, "id" | "timestamp"> & { timestamp?: number },
+): void {
+  const entry: UiMessage = {
+    id: makeId(),
+    timestamp: msg.timestamp ?? Date.now(),
+    ...msg,
+  };
+  persisted.messages.push(entry);
+  if (persisted.messages.length > 40) {
+    persisted.messages = persisted.messages.slice(-40);
+  }
+  renderChatList();
+  saveState(persisted);
+}
+
+function renderChatList(): void {
+  chatList.innerHTML = "";
+  const interactiveCount = persisted.messages.filter((m) => m.role !== "system").length;
+  chatCountLabel.textContent = `已互动 ${interactiveCount} 条`;
+
+  for (const msg of persisted.messages) {
+    const row = document.createElement("div");
+    row.className = `msg-row ${msg.role}`;
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-bubble-wrap";
+
+    if (msg.role === "user" && msg.rejected) {
+      const excl = document.createElement("span");
+      excl.className = "wx-excl";
+      excl.textContent = "!";
+      excl.title = "消息被拒收";
+      wrap.appendChild(excl);
+    }
+
+    const bubble = document.createElement("div");
+    bubble.className = "msg-bubble";
+    bubble.textContent = msg.viaVoice ? `🎤 ${msg.content}` : msg.content;
+    wrap.appendChild(bubble);
+    row.appendChild(wrap);
+
+    if (msg.role !== "system") {
+      const meta = document.createElement("span");
+      meta.className = "msg-meta";
+      meta.textContent = msg.meta ? `${formatTime(msg.timestamp)} · ${msg.meta}` : formatTime(msg.timestamp);
+      row.appendChild(meta);
+    }
+    chatList.appendChild(row);
+  }
+  chatList.scrollTop = chatList.scrollHeight;
+}
+
+function performReaction(
+  item: ReactionItem,
+  options?: {
+    meta?: string | null;
+    fx?: "coin" | "milktea" | "danger" | "sparkle";
+    logPrefix?: string;
+    autoRevertMs?: number;
+  },
+): void {
+  if (options?.fx === "coin") {
+    spawnCoinRain(fxLayer, 28);
+    audio.playCoinRain();
+  } else if (options?.fx === "milktea") {
+    spawnMilkTeaRain(fxLayer, 14);
+    audio.playMilkTea();
+  } else if (options?.fx === "danger") {
+    triggerDangerFlash();
+    audio.playDangerPing();
+  } else if (options?.fx === "sparkle") {
+    audio.playSparkle();
+  }
+
+  triggerTapBounce();
+  setEmotion(item.emotion, options?.autoRevertMs ?? 4800);
+  updateSpeechBubble(item.text, options?.meta ?? null);
+
+  if (options?.logPrefix) {
+    appendMessage({ role: "system", content: options.logPrefix });
+  }
+  appendMessage({
+    role: "assistant",
+    content: item.text,
+    emotion: item.emotion,
+    meta: options?.meta ?? undefined,
+  });
+
+  const justBlocked = applyDeltas(item.blockRiskDelta, item.moodDelta);
+  if (!justBlocked) {
+    speakWithLipSync(item.text, item.emotion);
+  }
+}
+
+function performQuote(quote: IconicQuote): void {
+  const meta = `${quote.date} · ${quote.category} · ${quote.scene}`;
+  audio.playSparkle();
+  triggerTapBounce();
+  setEmotion(quote.emotion, 6000);
+  updateSpeechBubble(quote.text, meta);
+  appendMessage({
+    role: "assistant",
+    content: quote.text,
+    emotion: quote.emotion,
+    meta: `${quote.date} · ${quote.category}`,
+  });
+  speakWithLipSync(quote.text, quote.emotion);
+}
+
+// ---------- Body Hit Zones ----------
+function handleTouchZone(zone: TouchZone, event: MouseEvent): void {
+  if (persisted.blockRisk >= 100) {
+    audio.playBlockAlarm();
+    showToast("已经被拉黑了，先递杯奶茶求放出。");
+    return;
+  }
+
+  const accent =
+    zone === "head" ? "#f4c542" : zone === "face" ? "#fb7185" : zone === "body" ? "#fde047" : "#f97316";
+  spawnTapBurst(fxLayer, event.clientX, event.clientY, accent);
+  audio.playTap(zone);
+
+  const pool = persona.touchReactions[zone];
+  const picked = pickNonRepeating(pool, `touch:${zone}`, pickTracker);
+  performReaction(picked, { autoRevertMs: 4200 });
+}
+
+// ---------- Core Actions ----------
+function handleAction(action: string): void {
+  if (action === "codex") {
+    openCodexModal();
+    return;
+  }
+  if (action === "tom") {
+    persisted.tomMode = !persisted.tomMode;
+    syncTomUI();
+    saveState(persisted);
+    audio.playSparkle();
+    showToast(
+      persisted.tomMode
+        ? "复读机模式已开启！点左下角麦克风说话听她变声学舌。"
+        : "已切回正常 AI 语音聊天模式。",
+    );
+    return;
+  }
+
+  if (persisted.blockRisk >= 100) {
+    audio.playBlockAlarm();
+    showToast("已拉黑，先点「求放出来」递杯奶茶。");
+    return;
+  }
+
+  if (action === "fortune") {
+    const picked = pickNonRepeating(persona.actionReactions.fortune, "act:fortune", pickTracker);
+    performReaction(picked, { fx: "coin", logPrefix: "你对着财神墙撒了一波金币雨" });
+  } else if (action === "milktea") {
+    const picked = pickNonRepeating(persona.actionReactions.milktea, "act:milktea", pickTracker);
+    performReaction(picked, { fx: "milktea", logPrefix: "你转了 ￥20.00 请向前喝奶茶" });
+  } else if (action === "quote") {
+    const picked = pickNonRepeating(persona.iconicQuotes, "act:quote", pickTracker);
+    performQuote(picked);
+  } else if (action === "qianyi") {
+    persisted.lastRejectedMsg = "前姨在干嘛呢？";
+    const picked = pickNonRepeating(
+      persona.actionReactions.callQianyi,
+      "act:qianyi",
+      pickTracker,
+    );
+    performReaction(picked, {
+      fx: "danger",
+      logPrefix: "你作死喊了一声：前姨",
+      autoRevertMs: 5500,
+    });
+  }
+}
+
+function handleUnblock(): void {
+  const picked = pickNonRepeating(persona.actionReactions.unblock, "act:unblock", pickTracker);
+  persisted.blockRisk = 20;
+  persisted.mood = clamp(persisted.mood + picked.moodDelta, 0, 100);
+  syncMeters();
+  saveState(persisted);
+
+  spawnMilkTeaRain(fxLayer, 14);
+  audio.playMilkTea();
+  triggerTapBounce();
+  setEmotion(picked.emotion, 5000);
+  updateSpeechBubble(picked.text, "递上 ￥20.00 奶茶认错成功");
+
+  appendMessage({ role: "system", content: "你递了一杯20块奶茶认错，向前把你放出来了" });
+  appendMessage({ role: "assistant", content: picked.text, emotion: picked.emotion });
+  speakWithLipSync(picked.text, picked.emotion);
+}
+
+function findStarterKey(message: string): string | null {
+  const target = normalizeForFuzzyKey(message);
+  if (!target || !persona.starterReactions) return null;
+  for (const key of Object.keys(persona.starterReactions)) {
+    if (normalizeForFuzzyKey(key) === target) {
+      return key;
+    }
+  }
+  return null;
+}
+
+// ---------- Chat API ----------
+async function sendChatMessage(rawText: string, viaVoice = false): Promise<void> {
+  const message = rawText.trim();
+  if (!message || isBusy) return;
+
+  // Unlock audio synchronously inside the user gesture before any await/delay
+  audio.unlock();
+
+  if (persisted.blockRisk >= 100) {
+    persisted.lastRejectedMsg = message;
+    blockLastMsg.textContent = message;
+    appendMessage({ role: "user", content: message, rejected: true, viaVoice });
+    appendMessage({ role: "system", content: "消息已发出，但被对方拒收了。" });
+    audio.playBlockAlarm();
+    saveState(persisted);
+    chatInput.value = "";
+    return;
+  }
+
+  chatInput.value = "";
+  persisted.lastRejectedMsg = message;
+  appendMessage({ role: "user", content: message, viaVoice });
+
+  const starterKey = findStarterKey(message);
+  if (starterKey) {
+    const pool = persona.starterReactions[starterKey];
+    if (pool && pool.length > 0) {
+      isBusy = true;
+      btnSend.disabled = true;
+      setTypingBubble(true);
+      try {
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+        const picked = pickNonRepeating(pool, `starter:${starterKey}`, pickTracker);
+        if (picked.emotion === "annoyed" && picked.blockRiskDelta >= 15) {
+          triggerDangerFlash();
+          audio.playDangerPing();
+        } else if (/奶茶|霸王茶姬/.test(message)) {
+          spawnMilkTeaRain(fxLayer, 8);
+          audio.playMilkTea();
+        } else if (/发财|发大财|暴富|小赚|盆满钵满/.test(message)) {
+          spawnCoinRain(fxLayer, 16);
+          audio.playCoinRain();
+        }
+        triggerTapBounce();
+        setEmotion(picked.emotion, 5200);
+        updateSpeechBubble(picked.text, null);
+        appendMessage({
+          role: "assistant",
+          content: picked.text,
+          emotion: picked.emotion,
+        });
+        const justBlocked = applyDeltas(picked.blockRiskDelta, picked.moodDelta);
+        if (!justBlocked) {
+          speakWithLipSync(picked.text, picked.emotion);
+        }
+      } finally {
+        isBusy = false;
+        btnSend.disabled = false;
+      }
+      return;
+    }
+  }
+
+  isBusy = true;
+  btnSend.disabled = true;
+  setTypingBubble(true);
+
+  const history = persisted.messages
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .slice(-12)
+    .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        history: history.slice(0, -1),
+        mood: persisted.mood,
+        blockRisk: persisted.blockRisk,
+      }),
+    });
+
+    const data = (await res.json()) as Partial<ChatApiResponse> & { error?: string };
+    if (!res.ok || !data.ok || typeof data.reply !== "string") {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+
+    const emotion: Emotion = data.emotion ?? "talk";
+    const meta = data.quotedCatchphrase
+      ? `经典口头禅 · ${data.quotedCatchphrase}`
+      : data.fallback
+        ? "离线语料兜底"
+        : null;
+
+    if (emotion === "annoyed" && (data.blockRiskDelta ?? 0) >= 15) {
+      triggerDangerFlash();
+      audio.playDangerPing();
+    } else if (/奶茶/.test(message)) {
+      spawnMilkTeaRain(fxLayer, 8);
+      audio.playMilkTea();
+    } else if (/发财|发大财|暴富|盆满钵满/.test(message)) {
+      spawnCoinRain(fxLayer, 16);
+      audio.playCoinRain();
+    }
+
+    triggerTapBounce();
+    setEmotion(emotion, 5200);
+    updateSpeechBubble(data.reply, meta);
+    appendMessage({
+      role: "assistant",
+      content: data.reply,
+      emotion,
+      meta: data.fallback ? "语料兜底" : undefined,
+    });
+
+    const justBlocked = applyDeltas(data.blockRiskDelta ?? 0, data.moodDelta ?? 0);
+    if (!justBlocked) {
+      speakWithLipSync(data.reply, emotion);
+    }
+  } catch (err) {
+    setTypingBubble(false);
+    const errText = err instanceof Error ? err.message : "网络有点抖";
+    updateSpeechBubble("什么鬼，网络卡了，等下再说。", null);
+    showToast(`发送失败：${errText}`);
+  } finally {
+    isBusy = false;
+    btnSend.disabled = false;
+  }
+}
+
+// ---------- Voice Recording / STT / Talking Tom Repeat ----------
+function updateMicBars(level: number): void {
+  const weights = [0.65, 1.0, 0.85, 0.55];
+  micBarEls.forEach((bar, idx) => {
+    const h = 4 + Math.round(level * 14 * weights[idx]);
+    bar.style.height = `${h}px`;
+  });
+}
+
+async function toggleMicRecording(): Promise<void> {
+  if (isBusy) return;
+
+  if (isRecording && activeMicSession) {
+    isRecording = false;
+    btnMic.classList.remove("is-recording");
+    micBars.classList.add("hidden");
+    updateMicBars(0);
+    audio.playMicCue(false);
+
+    const session = activeMicSession;
+    activeMicSession = null;
+
+    try {
+      const { wavBlob, audioBuffer } = await session.stop();
+      if (persisted.tomMode && audioBuffer) {
+        await runTalkingTomPlayback(audioBuffer);
+      } else {
+        await runWhisperSttAndChat(wavBlob);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "录音处理失败";
+      showToast(msg);
+    }
+    return;
+  }
+
+  try {
+    audio.stopSpeech();
+    audio.stopRepeatPlayback();
+    audio.playMicCue(true);
+
+    const session = await audio.startRecording(updateMicBars);
+    activeMicSession = session;
+    isRecording = true;
+    btnMic.classList.add("is-recording");
+    micBars.classList.remove("hidden");
+    if (persisted.tomMode) {
+      tomStageText.textContent = "正在听你说… 再点一次变声学舌";
+    } else {
+      showToast("正在录音，说完再点一次麦克风发送", 2200);
+    }
+  } catch (err) {
+    isRecording = false;
+    btnMic.classList.remove("is-recording");
+    micBars.classList.add("hidden");
+    const msg =
+      err instanceof Error && /permission|denied|NotAllowed/i.test(err.message)
+        ? "麦克风权限被拒了，可以先打字聊。"
+        : err instanceof Error
+          ? err.message
+          : "无法访问麦克风，可以先打字聊。";
+    showToast(msg, 3200);
+  }
+}
+
+async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
+  if (buffer.duration < 0.25) {
+    showToast("录音太短了，多说两个字。");
+    syncTomUI();
+    return;
+  }
+
+  stage.classList.add("is-tom-repeating");
+  tomStageText.textContent = "变声复读中 · 1.38×";
+  updateSpeechBubble("（学舌复读中…）", "Talking Tom 变声模式");
+
+  await new Promise<void>((resolve) => {
+    audio.playTalkingTomRepeat(
+      buffer,
+      (open) => {
+        showSprite(open ? "talk" : "laugh");
+      },
+      () => {
+        stage.classList.remove("is-tom-repeating");
+        syncTomUI();
+        resolve();
+      },
+    );
+  });
+
+  if (persona && persisted.blockRisk < 100) {
+    const picked = pickNonRepeating(
+      persona.actionReactions.tomRepeat,
+      "act:tomRepeat",
+      pickTracker,
+    );
+    performReaction(picked, { logPrefix: "复读机变声回放完毕", autoRevertMs: 4200 });
+  }
+}
+
+async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
+  isBusy = true;
+  btnSend.disabled = true;
+  setTypingBubble(true);
+  speechTyping.firstElementChild!.textContent = "正在听清你说啥";
+
+  try {
+    const res = await fetch("/api/stt", {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wavBlob,
+    });
+    const data = (await res.json()) as Partial<SttApiResponse> & { error?: string };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "语音识别失败");
+    }
+    const transcript = (data.text || "").trim();
+    speechTyping.firstElementChild!.textContent = "向前正在输入";
+    if (!transcript) {
+      setTypingBubble(false);
+      showToast("没听清，大点声或者直接打字吧。");
+      return;
+    }
+
+    isBusy = false;
+    btnSend.disabled = false;
+    await sendChatMessage(transcript, true);
+  } catch (err) {
+    speechTyping.firstElementChild!.textContent = "向前正在输入";
+    setTypingBubble(false);
+    isBusy = false;
+    btnSend.disabled = false;
+    const msg = err instanceof Error ? err.message : "语音识别暂时不可用";
+    showToast(`${msg}，可以先打字聊。`, 3200);
+  }
+}
+
+// ---------- Voice Popover ----------
+function populateVoices(): void {
+  const presets = audio.getVoicePresets();
+  const clipCount = audio.getClipCount();
+  voicePopoverDesc.textContent =
+    clipCount > 0
+      ? `已蒸馏 ${clipCount} 句前姐克隆声纹 + 自由聊天新句实时真声合成（云端晓雨自动兜底）。`
+      : "自由聊天新句优先走前姐实时真声克隆，云端晓雨与浏览器离线自动兜底。";
+
+  voiceSelect.innerHTML = "";
+  const activeId = audio.getPreferredVoice();
+  for (const preset of presets) {
+    const opt = document.createElement("option");
+    opt.value = preset.id;
+    opt.textContent = preset.label;
+    if (preset.id === activeId) {
+      opt.selected = true;
+    }
+    voiceSelect.appendChild(opt);
+  }
+}
+
+function toggleVoicePopover(open: boolean): void {
+  if (open) {
+    populateVoices();
+    voicePopover.classList.remove("hidden");
+  } else {
+    voicePopover.classList.add("hidden");
+  }
+}
+
+// ---------- Iconic Quotes Codex Modal ----------
+function openCodexModal(): void {
+  codexCount.textContent = `(${persona.iconicQuotes.length})`;
+  renderCodexTabs();
+  renderCodexGrid();
+  codexModal.classList.remove("hidden");
+  codexSearch.focus();
+}
+
+function closeCodexModal(): void {
+  codexModal.classList.add("hidden");
+}
+
+function renderCodexTabs(): void {
+  const cats = ["全部", ...Array.from(new Set(persona.iconicQuotes.map((q) => q.category)))];
+  codexTabs.innerHTML = "";
+  for (const cat of cats) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "tab";
+    btn.className = `codex-tab ${cat === activeCodexCategory ? "is-active" : ""}`;
+    btn.textContent = cat;
+    btn.setAttribute("aria-selected", String(cat === activeCodexCategory));
+    btn.addEventListener("click", () => {
+      activeCodexCategory = cat;
+      renderCodexTabs();
+      renderCodexGrid();
+    });
+    codexTabs.appendChild(btn);
+  }
+}
+
+function renderCodexGrid(): void {
+  const kw = codexQuery.trim().toLowerCase();
+  const filtered = persona.iconicQuotes.filter((q) => {
+    const matchCat = activeCodexCategory === "全部" || q.category === activeCodexCategory;
+    if (!matchCat) return false;
+    if (!kw) return true;
+    return `${q.text} ${q.category} ${q.scene} ${q.date} ${q.keywords.join(" ")}`
+      .toLowerCase()
+      .includes(kw);
+  });
+
+  codexCount.textContent =
+    filtered.length === persona.iconicQuotes.length
+      ? `(${filtered.length})`
+      : `(${filtered.length} / ${persona.iconicQuotes.length})`;
+
+  codexGrid.innerHTML = "";
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "codex-empty";
+    empty.textContent = "没搜到相关名场面，换个词试试。";
+    codexGrid.appendChild(empty);
+    return;
+  }
+
+  for (const q of filtered) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "quote-card";
+    card.innerHTML = `
+      <div class="quote-card-top">
+        <span class="quote-cat"></span>
+        <span>${q.date}</span>
+      </div>
+      <p class="quote-text"></p>
+      <p class="quote-scene"></p>
+    `;
+    (card.querySelector(".quote-cat") as HTMLSpanElement).textContent = q.category;
+    (card.querySelector(".quote-text") as HTMLParagraphElement).textContent = q.text;
+    (card.querySelector(".quote-scene") as HTMLParagraphElement).textContent = q.scene;
+    card.addEventListener("click", () => {
+      closeCodexModal();
+      if (persisted.blockRisk >= 100) {
+        showToast("已拉黑状态，先递杯奶茶再点名场面。");
+        return;
+      }
+      performQuote(q);
+    });
+    codexGrid.appendChild(card);
+  }
+}
+
+// ---------- Starter Prompts ----------
+function renderStarterPrompts(): void {
+  starterRow.innerHTML = "";
+  for (const prompt of persona.starterPrompts) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "starter-chip";
+    chip.textContent = prompt;
+    chip.addEventListener("click", () => {
+      void sendChatMessage(prompt, false);
+    });
+    starterRow.appendChild(chip);
+  }
+}
+
+// ---------- Mobile Drawer ----------
+function setMobileDrawer(open: boolean): void {
+  appShell.classList.toggle("mobile-drawer-open", open);
+  drawerBackdrop.classList.toggle("hidden", !open);
+}
+
+// ---------- Event Listeners ----------
+function bindEvents(): void {
+  const unlockOnce = () => {
+    audio.unlock();
+    window.removeEventListener("pointerdown", unlockOnce, true);
+    window.removeEventListener("touchstart", unlockOnce, true);
+    window.removeEventListener("keydown", unlockOnce, true);
+  };
+  window.addEventListener("pointerdown", unlockOnce, { capture: true, passive: true });
+  window.addEventListener("touchstart", unlockOnce, { capture: true, passive: true });
+  window.addEventListener("keydown", unlockOnce, { capture: true });
+
+  stage.querySelectorAll<HTMLButtonElement>(".hit-zone").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      const zone = btn.dataset.zone as TouchZone | undefined;
+      if (zone) handleTouchZone(zone, ev);
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.action;
+      if (action) handleAction(action);
+    });
+  });
+
+  btnUnblock.addEventListener("click", handleUnblock);
+
+  chatForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void sendChatMessage(chatInput.value, false);
+  });
+
+  btnMic.addEventListener("click", () => {
+    void toggleMicRecording();
+  });
+
+  const onToggleMute = () => {
+    persisted.muted = !audio.isMuted();
+    audio.setMuted(persisted.muted);
+    if (persisted.voiceURI !== audio.getPreferredVoice()) {
+    persisted.voiceURI = audio.getPreferredVoice();
+  }
+  syncMuteUI();
+    saveState(persisted);
+    showToast(persisted.muted ? "已静音（仍保留嘴型动画）" : "已开启声音");
+  };
+  btnMuteDesktop.addEventListener("click", onToggleMute);
+  btnMuteMobile.addEventListener("click", onToggleMute);
+
+  btnVoiceDesktop.addEventListener("click", () => toggleVoicePopover(true));
+  btnVoiceMobile.addEventListener("click", () => toggleVoicePopover(true));
+  btnCloseVoice.addEventListener("click", () => toggleVoicePopover(false));
+  btnTestVoice.addEventListener("click", () => {
+    audio.setPreferredVoice(voiceSelect.value);
+    audio.setMuted(false);
+    persisted.muted = false;
+    if (persisted.voiceURI !== audio.getPreferredVoice()) {
+    persisted.voiceURI = audio.getPreferredVoice();
+  }
+  syncMuteUI();
+    speakWithLipSync("别烦我，有话快说。祝你发个大财。", "talk");
+  });
+  btnSaveVoice.addEventListener("click", () => {
+    audio.setPreferredVoice(voiceSelect.value);
+    persisted.voiceURI = audio.getPreferredVoice();
+    saveState(persisted);
+    toggleVoicePopover(false);
+    showToast("声线设置已保存");
+  });
+
+  btnDrawerDesktop.addEventListener("click", () => {
+    persisted.drawerCollapsed = !persisted.drawerCollapsed;
+    syncDrawerUI();
+    saveState(persisted);
+  });
+  btnDrawerMobile.addEventListener("click", () => setMobileDrawer(true));
+  btnCloseDrawer.addEventListener("click", () => {
+    if (window.innerWidth < 1080) {
+      setMobileDrawer(false);
+    } else {
+      persisted.drawerCollapsed = true;
+      syncDrawerUI();
+      saveState(persisted);
+    }
+  });
+  drawerBackdrop.addEventListener("click", () => setMobileDrawer(false));
+
+  btnReset.addEventListener("click", () => {
+    audio.stopSpeech();
+    audio.stopRepeatPlayback();
+    persisted.mood = 65;
+    persisted.blockRisk = 15;
+    persisted.messages = [];
+    persisted.lastRejectedMsg = "前姨在干嘛呢？";
+    syncMeters();
+    setEmotion("idle");
+    updateSpeechBubble("又重新开始了。你就是太闲。", null);
+    appendMessage({ role: "system", content: "状态与对话已重置" });
+    appendMessage({ role: "assistant", content: "又重新开始了。你就是太闲。", emotion: "idle" });
+    saveState(persisted);
+  });
+
+  codexSearch.addEventListener("input", () => {
+    codexQuery = codexSearch.value;
+    renderCodexGrid();
+  });
+  btnCloseCodex.addEventListener("click", closeCodexModal);
+  codexModal.addEventListener("click", (ev) => {
+    if (ev.target === codexModal) closeCodexModal();
+  });
+
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      if (!codexModal.classList.contains("hidden")) closeCodexModal();
+      else if (!voicePopover.classList.contains("hidden")) toggleVoicePopover(false);
+      else if (appShell.classList.contains("mobile-drawer-open")) setMobileDrawer(false);
+    }
+  });
+
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.addEventListener?.("voiceschanged", populateVoices);
+  }
+}
+
+// ---------- Bootstrap ----------
+function init(): void {
+  initAmbientBokeh(bokehLayer, 14);
+  if (persisted.voiceURI !== audio.getPreferredVoice()) {
+    persisted.voiceURI = audio.getPreferredVoice();
+  }
+  syncMuteUI();
+  syncTomUI();
+  syncDrawerUI();
+  syncMeters();
+  bindEvents();
+
+  if (persisted.messages.length === 0) {
+    appendMessage({
+      role: "system",
+      content: "点她帽子/脸/衣服/小白鞋都能互动，喊前姨小心被拉黑",
+    });
+    appendMessage({
+      role: "assistant",
+      content: "别烦我，有话快说。",
+      emotion: "idle",
+    });
+  } else {
+    renderChatList();
+    const lastAssistant = [...persisted.messages]
+      .reverse()
+      .find((m) => m.role === "assistant");
+    if (lastAssistant) {
+      updateSpeechBubble(lastAssistant.content, lastAssistant.meta ?? null);
+    }
+  }
+
+  corpusBadge.textContent = `${persona.corpusSummary.totalMessages.toLocaleString()} 条真实语料蒸馏`;
+  personaSubtitle.textContent = persona.subtitle;
+  renderStarterPrompts();
+  syncMeters();
+}
+
+init();

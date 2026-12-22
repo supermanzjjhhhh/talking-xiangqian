@@ -1,0 +1,144 @@
+export type Emotion = "idle" | "talk" | "laugh" | "annoyed" | "surprised";
+
+export type TouchZone = "head" | "face" | "body" | "feet";
+
+export type ActionKey =
+  | "fortune"
+  | "milktea"
+  | "callQianyi"
+  | "unblock"
+  | "tomRepeat";
+
+export interface CorpusSource {
+  name: string;
+  messages: number;
+  activeRange: string;
+}
+
+export interface CorpusSummary {
+  dateRange: string;
+  totalMessages: number;
+  textMessages: number;
+  pureTextMessages: number;
+  quoteReplyMessages: number;
+  stickerMessages: number;
+  imageMessages: number;
+  sources: CorpusSource[];
+}
+
+export interface FewShotExample {
+  user: string;
+  assistant: string;
+  emotion: Emotion;
+}
+
+export interface IconicQuote {
+  id: string;
+  text: string;
+  date: string;
+  category: string;
+  scene: string;
+  emotion: Emotion;
+  keywords: string[];
+}
+
+export interface ReactionItem {
+  text: string;
+  emotion: Emotion;
+  blockRiskDelta: number;
+  moodDelta: number;
+}
+
+export interface PersonaPack {
+  name: string;
+  subtitle: string;
+  corpusSummary: CorpusSummary;
+  coreTraits: string[];
+  speechStyleRules: string[];
+  catchphrases: string[];
+  systemPrompt: string;
+  fewShotExamples: FewShotExample[];
+  iconicQuotes: IconicQuote[];
+  touchReactions: Record<TouchZone, ReactionItem[]>;
+  actionReactions: Record<ActionKey, ReactionItem[]>;
+  starterReactions: Record<string, ReactionItem[]>;
+  starterPrompts: string[];
+  blockEggMessages: string[];
+}
+
+export interface PersonaClientPack {
+  name: string;
+  subtitle: string;
+  corpusSummary: CorpusSummary;
+  coreTraits: string[];
+  catchphrases: string[];
+  iconicQuotes: IconicQuote[];
+  touchReactions: Record<TouchZone, ReactionItem[]>;
+  actionReactions: Record<ActionKey, ReactionItem[]>;
+  starterReactions: Record<string, ReactionItem[]>;
+  starterPrompts: string[];
+  blockEggMessages: string[];
+}
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatApiRequest {
+  message: string;
+  history?: ChatTurn[];
+  mood?: number;
+  blockRisk?: number;
+}
+
+export interface ChatApiResponse {
+  ok: true;
+  reply: string;
+  emotion: Emotion;
+  blockRiskDelta: number;
+  moodDelta: number;
+  quotedCatchphrase: string | null;
+  modelUsed: string;
+  fallback: boolean;
+  requestId: string;
+}
+
+export interface SttApiResponse {
+  ok: true;
+  text: string;
+  modelUsed: string;
+  requestId: string;
+}
+
+export interface HealthApiResponse {
+  ok: true;
+  name: string;
+  models: {
+    chat: string[];
+    stt: string[];
+    tts?: string[];
+  };
+  quotesCount: number;
+}
+
+export interface VoiceManifest {
+  version: number;
+  engine: string;
+  clipCount: number;
+  defaultNeuralVoice: string;
+  defaultPitch?: string;
+  defaultRate?: string;
+  clips: Record<string, string>;
+}
+
+export interface UiMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  emotion?: Emotion;
+  timestamp: number;
+  meta?: string;
+  rejected?: boolean;
+  viaVoice?: boolean;
+}
