@@ -4,18 +4,29 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "npm run sync:private-assets",
     "dev": "cf dev",
+    "prebuild": "npm run verify:public-assets && npm run sync:private-assets",
     "build": "cf build",
+    "predeploy": "npm run verify:public-assets && npm run sync:private-assets",
     "deploy": "cf deploy",
+    "sync:private-assets": "node scripts/sync-private-assets.mjs",
+    "clean:private-assets": "node scripts/sync-private-assets.mjs --clean",
+    "verify:public-assets": "node scripts/check-public-assets.mjs --worktree",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
-    "test": "vitest run"
+    "test:assets": "node --test scripts/check-public-assets.test.mjs scripts/sync-private-assets.test.mjs",
+    "test": "npm run test:assets && vitest run"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.1",
     "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/three": "^0.188.0",
     "cf": "^1.2.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }

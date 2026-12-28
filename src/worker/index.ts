@@ -1,3 +1,4 @@
+import { routePrivateAvatar } from "./privateAvatar";
 import type { ChatApiResponse, Emotion, HealthApiResponse, SttApiResponse } from "../types";
 import {
   base64ToUint8,
@@ -34,6 +35,8 @@ export interface Env {
   CHAT_CUSTOM_API_KEY?: string;
   CHAT_CUSTOM_MODEL?: string;
   CHAT_CUSTOM_PROMPT_MODE?: string;
+  PRIVATE_AVATAR_PASSCODE?: string;
+  PRIVATE_AVATAR_COOKIE_SECRET?: string;
 }
 
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
@@ -656,6 +659,9 @@ export default {
     const requestId = crypto.randomUUID();
     const url = new URL(request.url);
     const { pathname } = url;
+
+    const privateResponse = routePrivateAvatar(request, env, url, requestId);
+    if (privateResponse) return privateResponse;
 
     if (request.method === "OPTIONS" && pathname.startsWith("/api/")) {
       return new Response(null, {

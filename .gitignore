@@ -7,3 +7,14 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# Personal 3D runtime overlay. It is pulled from the private asset repository at build time.
+public/models/
+docs/refit/
+*.glb
+*.gltf
+*.vrm
+*.blend[0-9]
+blender-character/
+*.blend
+*.fbx

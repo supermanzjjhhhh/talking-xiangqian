@@ -87,7 +87,7 @@
               <span>图鉴</span>
             </button>
           </div>
-          <p class="tap-tip">点帽子、眼镜、T恤或小白鞋都有彩蛋。</p>
+          <p class="tap-tip">拖拽可 360° 旋转、滚轮缩放；点帽子、眼镜、T恤或小白鞋都有彩蛋。</p>
         </section>
 
         <section class="utility-row" aria-label="音频与记录控制">
@@ -166,7 +166,31 @@
               <span id="tom-stage-text">复读机已开启 · 录完变声学舌</span>
             </div>
 
-            <!-- Character Rig (all 5 transparent WebP sprites preloaded for 0ms flicker-free swaps) -->
+            <!-- Real-time 3D WebGL Character Stage -->
+            <div class="stage-3d-host is-hidden-3d" id="stage-3d-host" aria-label="互动舞台"></div>
+            <div id="stage-loading" class="stage-loading hidden" role="status">正在加载人物…</div>
+            <div class="stage-3d-toolbar hidden" id="stage-3d-toolbar" role="group" aria-label="人物与镜头">
+              <button type="button" class="tb-cam-btn" id="stage-mode"></button>
+              <button type="button" class="tb-cam-btn" id="stage-lock">锁定</button>
+              <div class="toolbar-cam" id="toolbar-cam" role="group" aria-label="镜头视角">
+                <button type="button" class="tb-cam-btn" data-camera-preset="full">全身</button>
+                <button type="button" class="tb-cam-btn" data-camera-preset="half">半身</button>
+                <button type="button" class="tb-cam-btn" data-camera-preset="closeup">特写</button>
+              </div>
+              <div class="toolbar-accessories" id="toolbar-accessories" role="group" aria-label="造型">
+                <button type="button" class="tb-cam-btn" data-accessory="hat" aria-label="帽子" aria-pressed="true" title="帽子">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 1.8-8Q12 3 17.2 5l1.8 8M5 13q7-2 14 0l3 5Q12 22 2 18zM6 10q6-2 12 0"/></svg><span>帽子</span>
+                </button>
+                <button type="button" class="tb-cam-btn" data-accessory="glasses" aria-label="眼镜" aria-pressed="true" title="眼镜">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="14" r="4.5"/><circle cx="18" cy="14" r="4.5"/><path d="M10.5 13q1.5-1.5 3 0M1.5 14l2-8h2M22.5 14l-2-8h-2"/></svg><span>眼镜</span>
+                </button>
+              </div>
+              <button type="button" class="tb-cam-btn" id="btn-reset-orbit" title="镜头复位" aria-label="镜头复位">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+              </button>
+            </div>
+
+            <!-- Character Rig (2D fallback sprites when 2D mode is chosen) -->
             <div class="char-rig" id="char-rig">
               <div class="char-sprite-box" id="char-sprite-box">
                 <div class="char-shadow" aria-hidden="true"></div>
@@ -337,6 +361,17 @@
     </div>
 
     <!-- Non-blocking Toast -->
+    <dialog id="avatar-dialog" aria-labelledby="avatar-title">
+      <form>
+        <label id="avatar-title" for="avatar-passcode">输入解锁口令</label>
+        <input id="avatar-passcode" type="password" autocomplete="off" maxlength="512" required autofocus />
+        <span role="alert"></span>
+        <div>
+          <button type="button" class="tb-cam-btn">取消</button>
+          <button type="submit" class="tb-cam-btn">解锁</button>
+        </div>
+      </form>
+    </dialog>
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="/src/main.ts"></script>

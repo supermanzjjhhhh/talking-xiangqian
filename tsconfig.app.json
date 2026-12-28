@@ -19,6 +19,10 @@
     "src/main.ts",
     "src/audio.ts",
     "src/particles.ts",
-    "src/types.ts"
+    "src/types.ts",
+    "src/avatar/**/*.ts",
+    "src/character3d/**/*.ts",
+    "tests/stageManager.test.ts",
+    "tests/refitMotion.test.ts"
   ]
 }
