@@ -36,7 +36,7 @@ const SILENT_WAV_DATA_URI =
 
 export interface TtsCallbacks {
   onStart?: () => void;
-  onMouthPulse?: (open: boolean) => void;
+  onMouthPulse?: (open: boolean, level?: number) => void;
   onEnd?: () => void;
 }
 
@@ -334,11 +334,11 @@ export class AudioEngine {
     const approxMs = Math.min(2600, Math.max(650, cleanText.length * 140));
     let open = true;
     callbacks.onStart?.();
-    callbacks.onMouthPulse?.(true);
+    callbacks.onMouthPulse?.(true, 0.65);
     this.mouthTimer = window.setInterval(() => {
       if (seq !== this.speakSeq) return;
       open = !open;
-      callbacks.onMouthPulse?.(open);
+      callbacks.onMouthPulse?.(open, open ? 0.65 : 0.08);
     }, 145);
     this.speechFallbackTimer = window.setTimeout(() => {
       if (seq !== this.speakSeq) return;
@@ -346,7 +346,7 @@ export class AudioEngine {
         window.clearInterval(this.mouthTimer);
         this.mouthTimer = null;
       }
-      callbacks.onMouthPulse?.(false);
+      callbacks.onMouthPulse?.(false, 0);
       callbacks.onEnd?.();
     }, approxMs);
   }
@@ -698,7 +698,7 @@ export class AudioEngine {
       if (this.activeSpeechSource === source) {
         this.activeSpeechSource = null;
       }
-      callbacks.onMouthPulse?.(false);
+      callbacks.onMouthPulse?.(false, 0);
       callbacks.onEnd?.();
     };
 
@@ -708,7 +708,8 @@ export class AudioEngine {
       let sum = 0;
       for (let i = 0; i < freqData.length; i++) sum += freqData[i];
       const avg = sum / freqData.length;
-      callbacks.onMouthPulse?.(avg > 10);
+      const level = Math.min(1, Math.max(0, (avg - 6) / 50));
+      callbacks.onMouthPulse?.(avg > 10, level);
       this.activeSpeechRaf = window.requestAnimationFrame(tick);
     };
     this.activeSpeechRaf = window.requestAnimationFrame(tick);
@@ -1016,7 +1017,7 @@ export class AudioEngine {
 
   playTalkingTomRepeat(
     audioBuffer: AudioBuffer,
-    onMouthPulse: (open: boolean) => void,
+    onMouthPulse: (open: boolean, level?: number) => void,
     onFinish: () => void,
   ): void {
     this.stopSpeech();
@@ -1052,7 +1053,8 @@ export class AudioEngine {
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i];
       const avg = sum / data.length;
-      onMouthPulse(avg > 12);
+      const level = Math.min(1, Math.max(0, (avg - 8) / 54));
+      onMouthPulse(avg > 12, level);
       this.activePlaybackRaf = window.requestAnimationFrame(tick);
     };
     this.activePlaybackRaf = window.requestAnimationFrame(tick);
@@ -1061,7 +1063,7 @@ export class AudioEngine {
       if (done) return;
       done = true;
       this.stopRepeatPlayback();
-      onMouthPulse(false);
+      onMouthPulse(false, 0);
       onFinish();
     };
 

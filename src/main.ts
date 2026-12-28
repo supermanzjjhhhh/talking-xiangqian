@@ -1,4 +1,6 @@
 import { AudioEngine, normalizeForFuzzyKey, type MicRecordingSession } from "./audio";
+import { setupStage } from "./avatar/controls";
+import type { Accessories } from "./avatar/types";
 import personaClientRaw from "./data/persona_client_pack.json";
 import {
   initAmbientBokeh,
@@ -29,6 +31,7 @@ interface PersistedState {
   tomMode: boolean;
   drawerCollapsed: boolean;
   lastRejectedMsg: string;
+  accessories: Accessories;
 }
 
 const DEFAULT_PERSISTED: PersistedState = {
@@ -40,6 +43,7 @@ const DEFAULT_PERSISTED: PersistedState = {
   tomMode: false,
   drawerCollapsed: false,
   lastRejectedMsg: "前姨在干嘛呢？",
+  accessories: { hat: true, glasses: true },
 };
 
 function makeId(): string {
@@ -71,6 +75,10 @@ function loadState(): PersistedState {
         typeof parsed.lastRejectedMsg === "string" && parsed.lastRejectedMsg
           ? parsed.lastRejectedMsg
           : "前姨在干嘛呢？",
+      accessories: {
+        hat: parsed.accessories?.hat !== false,
+        glasses: parsed.accessories?.glasses !== false,
+      },
     };
   } catch {
     return { ...DEFAULT_PERSISTED };
@@ -128,7 +136,6 @@ function pickNonRepeating<T>(items: T[], lastIndexKey: string, tracker: Map<stri
 // ---------- Grab DOM References ----------
 const appShell = document.getElementById("app") as HTMLDivElement;
 const stage = document.getElementById("stage") as HTMLDivElement;
-const charSpriteBox = document.getElementById("char-sprite-box") as HTMLDivElement;
 const bokehLayer = document.getElementById("bokeh-layer") as HTMLDivElement;
 const fxLayer = document.getElementById("fx-layer") as HTMLDivElement;
 const dangerFlash = document.getElementById("danger-flash") as HTMLDivElement;
@@ -200,19 +207,16 @@ const btnCloseCodex = document.getElementById("btn-close-codex") as HTMLButtonEl
 
 const toastEl = document.getElementById("toast") as HTMLDivElement;
 
-const spriteEls = new Map<Emotion, HTMLImageElement>();
-stage.querySelectorAll<HTMLImageElement>(".char-sprite").forEach((img) => {
-  const key = img.dataset.sprite as Emotion | undefined;
-  if (key) spriteEls.set(key, img);
-});
-
 // ---------- Runtime State ----------
 const audio = new AudioEngine();
 const persisted = loadState();
 const pickTracker = new Map<string, number>();
+const stageManager = setupStage(stage, handleTouchZone, showToast, persisted.accessories, values => {
+  persisted.accessories = values;
+  saveState(persisted);
+});
 
 const persona: PersonaClientPack = personaClientRaw as PersonaClientPack;
-let currentEmotion: Emotion = "idle";
 let isBusy = false;
 let isRecording = false;
 let activeMicSession: MicRecordingSession | null = null;
@@ -234,35 +238,19 @@ function showToast(message: string, ms = 2600): void {
   }, ms);
 }
 
-function showSprite(sprite: Emotion): void {
-  spriteEls.forEach((el, key) => {
-    el.classList.toggle("is-active", key === sprite);
-  });
-}
-
 function setEmotion(emotion: Emotion, autoRevertMs = 0): void {
-  currentEmotion = emotion;
-  stage.dataset.emotion = emotion;
-  showSprite(emotion);
+  stageManager.setEmotion(emotion);
   if (emotionRevertTimer !== null) {
     window.clearTimeout(emotionRevertTimer);
     emotionRevertTimer = null;
   }
   if (autoRevertMs > 0 && emotion !== "idle" && persisted.blockRisk < 100) {
     emotionRevertTimer = window.setTimeout(() => {
-      if (persisted.blockRisk < 100 && !stage.classList.contains("is-speaking")) {
-        currentEmotion = "idle";
-        stage.dataset.emotion = "idle";
-        showSprite("idle");
+      if (persisted.blockRisk < 100 && !stageManager.isSpeaking) {
+        stageManager.setEmotion("idle");
       }
     }, autoRevertMs);
   }
-}
-
-function triggerTapBounce(): void {
-  charSpriteBox.classList.remove("tap-bounce");
-  void charSpriteBox.offsetWidth;
-  charSpriteBox.classList.add("tap-bounce");
 }
 
 function triggerDangerFlash(): void {
@@ -300,24 +288,19 @@ function setTypingBubble(active: boolean): void {
   }
 }
 
+function endLipSync(): void {
+  stageManager.setSpeaking(false);
+  stageManager.setMouthPulse(false, 0);
+}
+
 function speakWithLipSync(text: string, baseEmotion: Emotion): void {
+  endLipSync();
   audio.speak(
     text,
     {
-      onStart: () => {
-        stage.classList.add("is-speaking");
-      },
-      onMouthPulse: (open) => {
-        if (baseEmotion === "idle" || baseEmotion === "talk") {
-          showSprite(open ? "talk" : "idle");
-        } else {
-          showSprite(baseEmotion);
-        }
-      },
-      onEnd: () => {
-        stage.classList.remove("is-speaking");
-        showSprite(persisted.blockRisk >= 100 ? "annoyed" : currentEmotion);
-      },
+      onStart: () => stageManager.setSpeaking(true),
+      onMouthPulse: (open, level) => stageManager.setMouthPulse(open, level),
+      onEnd: endLipSync,
     },
     { emotion: baseEmotion },
   );
@@ -347,7 +330,7 @@ function syncMeters(): void {
   }
   riskHint.textContent = riskHintText(persisted.blockRisk);
 
-  stage.classList.toggle("is-blocked", blocked);
+  stageManager.setBlocked(blocked);
   if (blocked) {
     blockOverlay.classList.remove("hidden");
     blockLastMsg.textContent = persisted.lastRejectedMsg || "前姨在干嘛呢？";
@@ -489,7 +472,7 @@ function performReaction(
     audio.playSparkle();
   }
 
-  triggerTapBounce();
+  stageManager.triggerTapBounce();
   setEmotion(item.emotion, options?.autoRevertMs ?? 4800);
   updateSpeechBubble(item.text, options?.meta ?? null);
 
@@ -512,7 +495,7 @@ function performReaction(
 function performQuote(quote: IconicQuote): void {
   const meta = `${quote.date} · ${quote.category} · ${quote.scene}`;
   audio.playSparkle();
-  triggerTapBounce();
+  stageManager.triggerTapBounce();
   setEmotion(quote.emotion, 6000);
   updateSpeechBubble(quote.text, meta);
   appendMessage({
@@ -525,7 +508,7 @@ function performQuote(quote: IconicQuote): void {
 }
 
 // ---------- Body Hit Zones ----------
-function handleTouchZone(zone: TouchZone, event: MouseEvent): void {
+function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): void {
   if (persisted.blockRisk >= 100) {
     audio.playBlockAlarm();
     showToast("已经被拉黑了，先递杯奶茶求放出。");
@@ -534,7 +517,7 @@ function handleTouchZone(zone: TouchZone, event: MouseEvent): void {
 
   const accent =
     zone === "head" ? "#f4c542" : zone === "face" ? "#fb7185" : zone === "body" ? "#fde047" : "#f97316";
-  spawnTapBurst(fxLayer, event.clientX, event.clientY, accent);
+  spawnTapBurst(fxLayer, clientX, clientY, accent);
   audio.playTap(zone);
 
   const pool = persona.touchReactions[zone];
@@ -600,7 +583,7 @@ function handleUnblock(): void {
 
   spawnMilkTeaRain(fxLayer, 14);
   audio.playMilkTea();
-  triggerTapBounce();
+  stageManager.triggerTapBounce();
   setEmotion(picked.emotion, 5000);
   updateSpeechBubble(picked.text, "递上 ￥20.00 奶茶认错成功");
 
@@ -663,7 +646,7 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
           spawnCoinRain(fxLayer, 16);
           audio.playCoinRain();
         }
-        triggerTapBounce();
+        stageManager.triggerTapBounce();
         setEmotion(picked.emotion, 5200);
         updateSpeechBubble(picked.text, null);
         appendMessage({
@@ -727,7 +710,7 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
       audio.playCoinRain();
     }
 
-    triggerTapBounce();
+    stageManager.triggerTapBounce();
     setEmotion(emotion, 5200);
     updateSpeechBubble(data.reply, meta);
     appendMessage({
@@ -791,6 +774,7 @@ async function toggleMicRecording(): Promise<void> {
   try {
     audio.stopSpeech();
     audio.stopRepeatPlayback();
+    endLipSync();
     audio.playMicCue(true);
 
     const session = await audio.startRecording(updateMicBars);
@@ -824,18 +808,20 @@ async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
     return;
   }
 
-  stage.classList.add("is-tom-repeating");
+  stageManager.setTomRepeating(true);
+  stageManager.setSpeaking(true);
   tomStageText.textContent = "变声复读中 · 1.38×";
   updateSpeechBubble("（学舌复读中…）", "Talking Tom 变声模式");
 
   await new Promise<void>((resolve) => {
     audio.playTalkingTomRepeat(
       buffer,
-      (open) => {
-        showSprite(open ? "talk" : "laugh");
+      (open, level) => {
+        stageManager.setMouthPulse(open, level);
       },
       () => {
-        stage.classList.remove("is-tom-repeating");
+        stageManager.setTomRepeating(false);
+        endLipSync();
         syncTomUI();
         resolve();
       },
@@ -1037,13 +1023,6 @@ function bindEvents(): void {
   window.addEventListener("touchstart", unlockOnce, { capture: true, passive: true });
   window.addEventListener("keydown", unlockOnce, { capture: true });
 
-  stage.querySelectorAll<HTMLButtonElement>(".hit-zone").forEach((btn) => {
-    btn.addEventListener("click", (ev) => {
-      const zone = btn.dataset.zone as TouchZone | undefined;
-      if (zone) handleTouchZone(zone, ev);
-    });
-  });
-
   document.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const action = btn.dataset.action;
@@ -1065,10 +1044,9 @@ function bindEvents(): void {
   const onToggleMute = () => {
     persisted.muted = !audio.isMuted();
     audio.setMuted(persisted.muted);
-    if (persisted.voiceURI !== audio.getPreferredVoice()) {
+    if (persisted.muted) endLipSync();
     persisted.voiceURI = audio.getPreferredVoice();
-  }
-  syncMuteUI();
+    syncMuteUI();
     saveState(persisted);
     showToast(persisted.muted ? "已静音（仍保留嘴型动画）" : "已开启声音");
   };
@@ -1082,10 +1060,8 @@ function bindEvents(): void {
     audio.setPreferredVoice(voiceSelect.value);
     audio.setMuted(false);
     persisted.muted = false;
-    if (persisted.voiceURI !== audio.getPreferredVoice()) {
     persisted.voiceURI = audio.getPreferredVoice();
-  }
-  syncMuteUI();
+    syncMuteUI();
     speakWithLipSync("别烦我，有话快说。祝你发个大财。", "talk");
   });
   btnSaveVoice.addEventListener("click", () => {
@@ -1116,6 +1092,7 @@ function bindEvents(): void {
   btnReset.addEventListener("click", () => {
     audio.stopSpeech();
     audio.stopRepeatPlayback();
+    endLipSync();
     persisted.mood = 65;
     persisted.blockRisk = 15;
     persisted.messages = [];

@@ -1,11 +1,14 @@
+import { routePrivateAvatar } from "./privateAvatar";
 import type { ChatApiResponse, Emotion, HealthApiResponse, SttApiResponse } from "../types";
 import {
   base64ToUint8,
   buildChatMessages,
+  buildCustomSftMessages,
   buildLocalFallbackReply,
   CHAT_MODELS,
   extractModelText,
   getClientPersonaPack,
+  personaCorpusPool,
   personaPack,
   postProcessReply,
   STT_MODELS,
@@ -28,10 +31,34 @@ export interface Env {
   TTS_CLONE_API_URL?: string;
   TTS_CLONE_API_KEY?: string;
   TTS_CLONE_VOICE_ID?: string;
+  CHAT_CUSTOM_API_URL?: string;
+  CHAT_CUSTOM_API_KEY?: string;
+  CHAT_CUSTOM_MODEL?: string;
+  CHAT_CUSTOM_PROMPT_MODE?: string;
+  PRIVATE_AVATAR_PASSCODE?: string;
+  PRIVATE_AVATAR_COOKIE_SECRET?: string;
 }
 
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const MODEL_TIMEOUT_MS = 14000;
+const CUSTOM_CHAT_TIMEOUT_MS = 16000;
+
+export function resolveCustomChatEndpoint(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (trimmed.endsWith("/v1")) {
+    return `${trimmed}/chat/completions`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.pathname === "" || parsed.pathname === "/") {
+      return `${trimmed}/v1/chat/completions`;
+    }
+  } catch {
+    return trimmed;
+  }
+  return trimmed;
+}
 
 const ACCEPTED_AUDIO_CONTENT_TYPES = [
   "audio/wav",
@@ -117,17 +144,24 @@ async function handleHealth(
   requestId: string,
 ): Promise<Response> {
   const liveCloneEnabled = Boolean(env.TTS_CLONE_API_URL && env.TTS_CLONE_API_KEY);
+  const customChatEnabled = Boolean(env.CHAT_CUSTOM_API_URL?.trim());
+  const customChatModel = env.CHAT_CUSTOM_MODEL?.trim() || "xiangqian-lora";
   const body: HealthApiResponse = {
     ok: true,
     name: personaPack.name,
     models: {
-      chat: CHAT_MODELS,
+      chat: customChatEnabled ? [`custom:${customChatModel}`, ...CHAT_MODELS] : CHAT_MODELS,
       stt: STT_MODELS,
       tts: liveCloneEnabled
         ? ["zipvoice-distill-static", "zipvoice-distill-int8-live", "edge-neural-v2"]
         : ["zipvoice-distill-static", "edge-neural-v2"],
     },
     quotesCount: personaPack.iconicQuotes.length,
+    corpusPool: {
+      lines: personaCorpusPool.lines.length,
+      pairs: personaCorpusPool.pairs.length,
+      multiturn: (personaCorpusPool.threads ?? []).length,
+    },
   };
   logJson("log", { event: "health_ok", requestId, quotesCount: body.quotesCount });
   return jsonResponse(request, body);
@@ -175,6 +209,87 @@ async function handleChat(
   );
 
   let lastError: string | null = null;
+
+  // Tier 1: Optional pluggable OpenAI-compatible fine-tuned model hook
+  const rawCustomUrl = env.CHAT_CUSTOM_API_URL?.trim();
+  if (rawCustomUrl) {
+    const customEndpoint = resolveCustomChatEndpoint(rawCustomUrl);
+    const customModelName = env.CHAT_CUSTOM_MODEL?.trim() || "xiangqian-lora";
+    const promptMode = env.CHAT_CUSTOM_PROMPT_MODE?.trim().toLowerCase();
+    const customMessages =
+      promptMode === "sft"
+        ? buildCustomSftMessages(input.message, input.history, input.mood, input.blockRisk)
+        : messages;
+    const customStart = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CUSTOM_CHAT_TIMEOUT_MS);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const apiKey = env.CHAT_CUSTOM_API_KEY?.trim();
+      if (apiKey) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+      const res = await fetch(customEndpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: customModelName,
+          messages: customMessages,
+          max_tokens: 220,
+          temperature: 0.75,
+          stream: false,
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`custom_chat_http_${res.status}`);
+      }
+      const rawOutput = (await res.json()) as unknown;
+      const extracted = extractModelText(rawOutput);
+      if (!extracted) {
+        throw new Error("empty_custom_model_output");
+      }
+      const normalized = postProcessReply(
+        extracted,
+        input.message,
+        input.mood,
+        input.blockRisk,
+      );
+      const payload: ChatApiResponse = {
+        ok: true,
+        ...normalized,
+        modelUsed: `custom:${customModelName}`,
+        fallback: false,
+        requestId,
+      };
+      logJson("log", {
+        event: "chat_ok",
+        requestId,
+        modelUsed: payload.modelUsed,
+        promptMode: promptMode === "sft" ? "sft" : "default",
+        emotion: payload.emotion,
+        blockRiskDelta: payload.blockRiskDelta,
+        moodDelta: payload.moodDelta,
+        latencyMs: Date.now() - customStart,
+        totalMs: Date.now() - startedAt,
+      });
+      return jsonResponse(request, payload);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      logJson("error", {
+        event: "chat_custom_hook_failed",
+        requestId,
+        model: customModelName,
+        error: lastError,
+        latencyMs: Date.now() - customStart,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   for (const model of CHAT_MODELS) {
     const modelStart = Date.now();
     try {
@@ -544,6 +659,9 @@ export default {
     const requestId = crypto.randomUUID();
     const url = new URL(request.url);
     const { pathname } = url;
+
+    const privateResponse = routePrivateAvatar(request, env, url, requestId);
+    if (privateResponse) return privateResponse;
 
     if (request.method === "OPTIONS" && pathname.startsWith("/api/")) {
       return new Response(null, {

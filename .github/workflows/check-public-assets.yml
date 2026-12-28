@@ -1,0 +1,24 @@
+name: Public assets
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-public-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the complete Git index
+        run: node scripts/check-public-assets.mjs --index
+      - name: Test public checks and private asset sync
+        run: node --test scripts/check-public-assets.test.mjs scripts/sync-private-assets.test.mjs

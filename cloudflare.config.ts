@@ -11,8 +11,9 @@ export default defineConfig({
     // Optional: bind your own custom domain here when deploying.
     // domains: ["your-domain.example.com"],
     assets: {
-      notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*"],
+      notFoundHandling: "none",
+      // Route even non-canonical asset URLs through the same access check.
+      runWorkerFirst: ["/api/*", "/models/private", "/models/private/*", "/*%*", "//*", "/models//*"],
     },
     observability: {
       enabled: true,
@@ -31,6 +32,7 @@ export default defineConfig({
     },
     env: {
       AI: bindings.ai(),
+      ASSETS: bindings.assets(),
     },
   },
 });

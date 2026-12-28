@@ -18,7 +18,8 @@
   "include": [
     "src/worker/**/*.ts",
     "src/types.ts",
-    "tests/**/*.ts",
+    "tests/worker.test.ts",
+    "tests/privateAvatar.test.ts",
     "cloudflare.config.ts",
     "vite.config.ts",
     "vitest.config.ts"
