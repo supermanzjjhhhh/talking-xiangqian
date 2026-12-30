@@ -1,0 +1,44 @@
+name: PR Gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: PR Validation Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify public assets
+        run: npm run verify:public-assets
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit & asset tests
+        run: npm test
+
+      - name: CI helper script tests
+        run: node --test .github/scripts/*.test.mjs
+
+      - name: Production build
+        run: npm run build

@@ -1,0 +1,141 @@
+name: CI Auto-Bug
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: ci-auto-bug-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Automated Test & Auto-Bug
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Prepare CI log directory
+        run: mkdir -p "$RUNNER_TEMP/ci-logs"
+
+      - name: Install dependencies
+        id: install
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee "$RUNNER_TEMP/ci-logs/install.log"
+
+      - name: Verify public assets
+        id: verify_assets
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run verify:public-assets 2>&1 | tee "$RUNNER_TEMP/ci-logs/verify-public-assets.log"
+
+      - name: Typecheck
+        id: typecheck
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/ci-logs/typecheck.log"
+
+      - name: Unit & asset tests
+        id: test
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/ci-logs/test.log"
+
+      - name: CI helper script tests
+        id: ci_script_tests
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test .github/scripts/*.test.mjs 2>&1 | tee "$RUNNER_TEMP/ci-logs/ci-script-tests.log"
+
+      - name: Production build
+        id: build
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee "$RUNNER_TEMP/ci-logs/build.log"
+
+      - name: Report CI failure to auto-bug issue
+        if: >-
+          steps.install.outcome == 'failure' ||
+          steps.verify_assets.outcome == 'failure' ||
+          steps.typecheck.outcome == 'failure' ||
+          steps.test.outcome == 'failure' ||
+          steps.ci_script_tests.outcome == 'failure' ||
+          steps.build.outcome == 'failure'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTO_BUG_JOB_NAME: verify
+          OUTCOME_INSTALL: ${{ steps.install.outcome }}
+          OUTCOME_VERIFY_ASSETS: ${{ steps.verify_assets.outcome }}
+          OUTCOME_TYPECHECK: ${{ steps.typecheck.outcome }}
+          OUTCOME_TEST: ${{ steps.test.outcome }}
+          OUTCOME_CI_SCRIPT_TESTS: ${{ steps.ci_script_tests.outcome }}
+          OUTCOME_BUILD: ${{ steps.build.outcome }}
+        shell: bash
+        run: |
+          args=()
+          if [ "$OUTCOME_INSTALL" = "failure" ]; then
+            args+=(--failure "install=$RUNNER_TEMP/ci-logs/install.log")
+          fi
+          if [ "$OUTCOME_VERIFY_ASSETS" = "failure" ]; then
+            args+=(--failure "verify-public-assets=$RUNNER_TEMP/ci-logs/verify-public-assets.log")
+          fi
+          if [ "$OUTCOME_TYPECHECK" = "failure" ]; then
+            args+=(--failure "typecheck=$RUNNER_TEMP/ci-logs/typecheck.log")
+          fi
+          if [ "$OUTCOME_TEST" = "failure" ]; then
+            args+=(--failure "test=$RUNNER_TEMP/ci-logs/test.log")
+          fi
+          if [ "$OUTCOME_CI_SCRIPT_TESTS" = "failure" ]; then
+            args+=(--failure "ci-script-tests=$RUNNER_TEMP/ci-logs/ci-script-tests.log")
+          fi
+          if [ "$OUTCOME_BUILD" = "failure" ]; then
+            args+=(--failure "build=$RUNNER_TEMP/ci-logs/build.log")
+          fi
+          node .github/scripts/auto-bug.mjs "${args[@]}"
+
+      - name: Fail job if any check failed
+        if: >-
+          always() && (
+            steps.install.outcome == 'failure' ||
+            steps.verify_assets.outcome == 'failure' ||
+            steps.typecheck.outcome == 'failure' ||
+            steps.test.outcome == 'failure' ||
+            steps.ci_script_tests.outcome == 'failure' ||
+            steps.build.outcome == 'failure'
+          )
+        run: |
+          echo "One or more CI checks failed. See previous step logs and auto-bug issue report." >&2
+          exit 1
