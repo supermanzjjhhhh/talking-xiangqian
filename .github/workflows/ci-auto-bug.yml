@@ -86,6 +86,42 @@ jobs:
           set -o pipefail
           npm run build 2>&1 | tee "$RUNNER_TEMP/ci-logs/build.log"
 
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        if: steps.build.outcome == 'success'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.build.outcome == 'success'
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Playwright E2E tests
+        id: e2e
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/ci-logs/e2e.log"
+
+      - name: Upload Playwright report on failure
+        if: ${{ !cancelled() && steps.e2e.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-auto-bug-playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
       - name: Report CI failure to auto-bug issue
         if: >-
           steps.install.outcome == 'failure' ||
@@ -93,7 +129,8 @@ jobs:
           steps.typecheck.outcome == 'failure' ||
           steps.test.outcome == 'failure' ||
           steps.ci_script_tests.outcome == 'failure' ||
-          steps.build.outcome == 'failure'
+          steps.build.outcome == 'failure' ||
+          steps.e2e.outcome == 'failure'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AUTO_BUG_JOB_NAME: verify
@@ -103,6 +140,7 @@ jobs:
           OUTCOME_TEST: ${{ steps.test.outcome }}
           OUTCOME_CI_SCRIPT_TESTS: ${{ steps.ci_script_tests.outcome }}
           OUTCOME_BUILD: ${{ steps.build.outcome }}
+          OUTCOME_E2E: ${{ steps.e2e.outcome }}
         shell: bash
         run: |
           args=()
@@ -124,6 +162,9 @@ jobs:
           if [ "$OUTCOME_BUILD" = "failure" ]; then
             args+=(--failure "build=$RUNNER_TEMP/ci-logs/build.log")
           fi
+          if [ "$OUTCOME_E2E" = "failure" ]; then
+            args+=(--failure "e2e=$RUNNER_TEMP/ci-logs/e2e.log")
+          fi
           node .github/scripts/auto-bug.mjs "${args[@]}"
 
       - name: Fail job if any check failed
@@ -134,7 +175,8 @@ jobs:
             steps.typecheck.outcome == 'failure' ||
             steps.test.outcome == 'failure' ||
             steps.ci_script_tests.outcome == 'failure' ||
-            steps.build.outcome == 'failure'
+            steps.build.outcome == 'failure' ||
+            steps.e2e.outcome == 'failure'
           )
         run: |
           echo "One or more CI checks failed. See previous step logs and auto-bug issue report." >&2

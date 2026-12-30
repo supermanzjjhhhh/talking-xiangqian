@@ -79,10 +79,18 @@ export function extractFailureSummary(stepName, rawLog) {
       continue;
     }
 
-    // Vitest / node:test failure markers: "× test name" or "✖ test name" or "not ok 1 - test name"
-    const crossFail = /^[×✖]\s+(.+?)(?:\s+\(\d+(?:\.\d+)?\s*m?s\))?$/.exec(trimmed);
+    // Vitest / node:test / Playwright failure markers: "× test name", "✖ test name", "✘  1 [chromium] › ..."
+    const crossFail = /^[×✖✘]\s+(?:\d+\s+)?(.+?)(?:\s+\(\d+(?:\.\d+)?\s*m?s\))?$/.exec(trimmed);
     if (crossFail) {
       failingTests.push(crossFail[1].trim());
+      errorLines.push(trimmed);
+      continue;
+    }
+
+    // Playwright numbered failure header: "1) [chromium] › tests/e2e/foo.spec.ts:10:3 › Suite › case"
+    const pwFail = /^\d+\)\s+(\[[^\]]+\]\s+›\s+.+)$/.exec(trimmed);
+    if (pwFail) {
+      failingTests.push(pwFail[1].trim());
       errorLines.push(trimmed);
       continue;
     }

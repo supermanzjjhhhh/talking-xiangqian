@@ -89,6 +89,20 @@ describe("auto-bug normalization and fingerprinting", () => {
     assert.equal(longTitle.length, 120);
     assert.ok(longTitle.endsWith("..."));
   });
+
+  it("extracts Playwright list-reporter failing test names for e2e step", () => {
+    const log = [
+      "  ✘  1 [chromium] › tests/e2e/p0-public-security.spec.ts:5:3 › P0 Public First Paint › first paint renders 2D sprite (1.4s)",
+      "  1) [chromium] › tests/e2e/p0-public-security.spec.ts:5:3 › P0 Public First Paint › first paint renders 2D sprite",
+      "    Error: expect(locator).toBeVisible() failed",
+    ].join("\n");
+
+    const summary = extractFailureSummary("e2e", log);
+    assert.equal(
+      summary.targetName,
+      "e2e: [chromium] › tests/e2e/p0-public-security.spec.ts:5:3 › P0 Public First Paint › first paint renders 2D sprite",
+    );
+  });
 });
 
 describe("auto-bug GitHub API label and issue deduplication", () => {

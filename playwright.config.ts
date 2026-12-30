@@ -6,7 +6,7 @@ const liveBaseUrl = process.env.PLAYWRIGHT_BASE_URL?.trim();
 const baseURL = liveBaseUrl || DEFAULT_LOCAL_URL;
 const isCI = Boolean(process.env.CI);
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() || undefined;
-const hasBuiltWorker = existsSync(".cloudflare/output/v1/workers/default");
+const hasBuiltWorker = existsSync(".cloudflare/output/v1/workers/default/bundle/index.js");
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -34,8 +34,8 @@ export default defineConfig({
   webServer: liveBaseUrl
     ? undefined
     : {
-        command: hasBuiltWorker ? "npm run preview:e2e" : "npm run build && npm run preview:e2e",
-        url: DEFAULT_LOCAL_URL,
+        command: hasBuiltWorker ? "npm run serve:e2e" : "npm run build && npm run serve:e2e",
+        url: `${DEFAULT_LOCAL_URL}/api/health`,
         reuseExistingServer: !isCI,
         timeout: 60_000,
       },

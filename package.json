@@ -17,6 +17,7 @@
     "test:assets": "node --test scripts/check-public-assets.test.mjs scripts/sync-private-assets.test.mjs",
     "test": "npm run test:assets && vitest run",
     "preview:e2e": "vite preview --mode e2e --host 127.0.0.1 --port 4173 --strictPort",
+    "serve:e2e": "node scripts/e2e-server.mjs",
     "test:e2e": "playwright test"
   },
   "devDependencies": {
