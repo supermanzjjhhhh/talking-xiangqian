@@ -1,0 +1,101 @@
+name: E2E Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      run_live_smoke:
+        description: "Run read-only live smoke tests against the deployed site"
+        required: false
+        type: boolean
+        default: false
+      live_url:
+        description: "Target URL for live smoke tests"
+        required: false
+        type: string
+        default: "https://xiangqian.jjboy.de5.net"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e-local:
+    name: Playwright E2E (Local Preview)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build application
+        run: npm run build
+
+      - name: Run Playwright E2E tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-local
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  e2e-live-smoke:
+    name: Playwright Live Smoke (Read-Only)
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_live_smoke == true)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run read-only live smoke tests
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ inputs.live_url || 'https://xiangqian.jjboy.de5.net' }}
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-live-smoke
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

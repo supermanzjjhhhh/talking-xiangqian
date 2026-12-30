@@ -15,11 +15,14 @@
     "verify:public-assets": "node scripts/check-public-assets.mjs --worktree",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
     "test:assets": "node --test scripts/check-public-assets.test.mjs scripts/sync-private-assets.test.mjs",
-    "test": "npm run test:assets && vitest run"
+    "test": "npm run test:assets && vitest run",
+    "preview:e2e": "vite preview --mode e2e --host 127.0.0.1 --port 4173 --strictPort",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.1",
     "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
     "@types/three": "^0.188.0",
     "cf": "^1.2.0",
     "typescript": "^5.9.3",

@@ -7,6 +7,10 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
 
 # Personal 3D runtime overlay. It is pulled from the private asset repository at build time.
 public/models/
