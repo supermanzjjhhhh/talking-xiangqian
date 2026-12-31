@@ -8,7 +8,8 @@ import {
   trackGlobalListeners,
 } from "./helpers";
 
-const STORAGE_KEY = "talking-xiangqian:v1";
+const STORAGE_KEY = "talking-xiangqian:v2";
+const LEGACY_STORAGE_KEY = "talking-xiangqian:v1";
 
 function createDefaultFetchMock() {
   return vi.fn(async (input: RequestInfo | URL) => {
@@ -62,10 +63,16 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(true);
 
     const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.version).toBe(2);
     expect(saved.mood).toBe(65);
     expect(saved.blockRisk).toBe(15);
     expect(saved.messages).toHaveLength(2);
-    expect(saved.messages[1].content).toBe("别烦我，有话快说。");
+    const allTimeGreetingTexts = Object.values(personaClientPack.timeGreetings)
+      .flat()
+      .map((item) => item.text);
+    expect(allTimeGreetingTexts).toContain(saved.messages[1].content);
+    expect(saved.profile.streakDays).toBe(1);
+    expect(saved.profile.totalVisitDays).toBe(1);
   });
 
   it("clamps loaded mood/blockRisk, slices messages to 40, and restores persisted UI state", async () => {
@@ -1123,5 +1130,191 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     document.getElementById("btn-reset-confirm")!.click();
     expect(speechMeta.classList.contains("hidden")).toBe(true);
     expect(speechMeta.dataset.ttsState).toBeUndefined();
+  });
+
+  it("migrates legacy talking-xiangqian:v1 localStorage to v2 while preserving all fields", async () => {
+    window.localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify({
+        mood: 78,
+        blockRisk: 30,
+        messages: [
+          { id: "v1-1", role: "assistant", content: "旧版历史消息。", timestamp: 1700000000000 },
+        ],
+        muted: true,
+        voiceURI: "neural:zh-CN-XiaoxiaoNeural",
+        tomMode: false,
+        drawerCollapsed: true,
+        lastRejectedMsg: "旧版拒收",
+        accessories: { hat: false, glasses: false, bag: true },
+      }),
+    );
+
+    await bootApp();
+
+    const migrated = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(migrated.version).toBe(2);
+    expect(migrated.mood).toBe(78);
+    expect(migrated.blockRisk).toBe(30);
+    expect(migrated.muted).toBe(true);
+    expect(migrated.voiceURI).toBe("neural:zh-CN-XiaoxiaoNeural");
+    expect(migrated.drawerCollapsed).toBe(true);
+    expect(migrated.accessories).toEqual({ hat: false, glasses: false, bag: true });
+    expect(migrated.messages).toHaveLength(1);
+    expect(migrated.profile).toMatchObject({
+      streakDays: 1,
+      totalVisitDays: 1,
+      blockedCount: 0,
+      milkteaCount: 0,
+      unlockedQuoteIds: [],
+    });
+    expect(document.getElementById("speech-text")!.textContent).toBe("旧版历史消息。");
+  });
+
+  it("shows period-specific Beijing greetings for trading, lunch, after_hours, and late_night", async () => {
+    const cases = [
+      { iso: "2026-04-15T09:30:00+08:00", period: "trading" as const, label: "盘中盯盘" },
+      { iso: "2026-04-15T12:15:00+08:00", period: "lunch" as const, label: "午休干饭" },
+      { iso: "2026-04-15T15:30:00+08:00", period: "after_hours" as const, label: "收盘摸鱼" },
+      { iso: "2026-04-16T01:30:00+08:00", period: "late_night" as const, label: "深夜熬夜" },
+    ];
+
+    for (const c of cases) {
+      cleanupListeners?.();
+      vi.resetModules();
+      window.localStorage.clear();
+      mountAppDom();
+      cleanupListeners = trackGlobalListeners();
+      vi.setSystemTime(new Date(c.iso));
+
+      await bootApp();
+
+      const poolTexts = personaClientPack.timeGreetings[c.period].map((item) => item.text);
+      const bubbleText = document.getElementById("speech-text")!.textContent!;
+      expect(poolTexts).toContain(bubbleText);
+      expect(document.getElementById("beijing-period-pill")!.textContent).toBe(c.label);
+    }
+  });
+
+  it("tracks milktea, block+unblock, and quote unlocks in profile, preserves profile on chat reset, and sends context to /api/chat", async () => {
+    vi.setSystemTime(new Date("2026-04-15T10:00:00+08:00"));
+    const chatBodies: Array<Record<string, unknown>> = [];
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), { status: 200 });
+      }
+      if (url.includes("/api/chat")) {
+        chatBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            reply: "行吧，看盘呢。",
+            emotion: "talk",
+            blockRiskDelta: 0,
+            moodDelta: 2,
+            quotedCatchphrase: null,
+            modelUsed: "mock",
+            fallback: false,
+            requestId: "req-profile-1",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        mood: 60,
+        blockRisk: 85,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true, bag: true },
+        profile: {
+          firstVisitAt: 1700000000000,
+          lastVisitDate: "2026-04-15",
+          lastVisitPeriod: "trading",
+          streakDays: 2,
+          totalVisitDays: 2,
+          blockedCount: 0,
+          milkteaCount: 0,
+          unlockedQuoteIds: [],
+        },
+      }),
+    );
+
+    await bootApp();
+
+    // 1. Send milk tea -> milkteaCount becomes 1
+    document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="milktea"]')!.click();
+    vi.advanceTimersByTime(400);
+
+    // 2. Trigger random quote -> unlockedQuoteIds length becomes 1
+    document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="quote"]')!.click();
+    vi.advanceTimersByTime(400);
+
+    // 3. Push to block 100% -> blockedCount becomes 1
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="qianyi"]')!;
+    qianyiBtn.click();
+    vi.advanceTimersByTime(400);
+    if (Number(document.getElementById("risk-bar-role")!.getAttribute("aria-valuenow")) < 100) {
+      qianyiBtn.click();
+      vi.advanceTimersByTime(400);
+    }
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
+
+    // 4. Unblock with milk tea -> milkteaCount becomes 2
+    document.getElementById("btn-unblock")!.click();
+
+    // Open Impression Profile modal and verify displayed stats
+    document.getElementById("btn-profile-desktop")!.click();
+    expect(document.getElementById("profile-modal")!.classList.contains("hidden")).toBe(false);
+    expect(document.getElementById("profile-stat-blocked")!.textContent).toBe("1 次");
+    expect(document.getElementById("profile-stat-milktea")!.textContent).toBe("2 杯");
+    expect(document.getElementById("profile-stat-quotes")!.textContent).toBe(
+      `1 / ${personaClientPack.iconicQuotes.length}`,
+    );
+    document.getElementById("btn-close-profile")!.click();
+
+    // Send a free chat message and verify /api/chat receives timeContext & userProfileSummary
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    chatInput.value = "今天大盘怎么样";
+    document.getElementById("chat-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(chatBodies).toHaveLength(1);
+    });
+    expect(chatBodies[0].timeContext).toEqual({ beijingPeriod: "trading", isWeekend: false });
+    expect(chatBodies[0].userProfileSummary).toEqual({
+      streakDays: 2,
+      blockedCount: 1,
+      milkteaCount: 2,
+      unlockedQuotesCount: 1,
+    });
+
+    // Chat reset clears messages/mood/risk but preserves long-term profile
+    document.getElementById("btn-reset")!.click();
+    document.getElementById("btn-reset-confirm")!.click();
+    const afterReset = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(afterReset.mood).toBe(65);
+    expect(afterReset.blockRisk).toBe(15);
+    expect(afterReset.profile.blockedCount).toBe(1);
+    expect(afterReset.profile.milkteaCount).toBe(2);
+    expect(afterReset.profile.unlockedQuoteIds).toHaveLength(1);
+
+    // Explicit clear long-term profile in #profile-modal resets profile counts
+    document.getElementById("btn-profile-desktop")!.click();
+    document.getElementById("btn-clear-profile")!.click();
+    document.getElementById("btn-clear-profile-confirm")!.click();
+    const afterClearProfile = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(afterClearProfile.profile.blockedCount).toBe(0);
+    expect(afterClearProfile.profile.milkteaCount).toBe(0);
+    expect(afterClearProfile.profile.unlockedQuoteIds).toEqual([]);
   });
 });
