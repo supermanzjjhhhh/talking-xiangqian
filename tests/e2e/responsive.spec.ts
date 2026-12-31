@@ -226,6 +226,7 @@ test.describe("P2: Responsive layout", () => {
     // Reset via mobile drawer resets both count badges and risk hints
     await page.locator("#btn-drawer-mobile").click();
     await page.locator("#btn-reset").click();
+    await page.locator("#btn-reset-confirm").click();
     await expect(page.locator("#drawer-count-desktop")).toHaveText("1");
     await expect(page.locator("#drawer-count-mobile")).toHaveText("1");
     await expect(page.locator("#risk-hint")).toHaveText("还在安全区，别乱喊前姨。");
