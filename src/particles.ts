@@ -17,8 +17,19 @@ export function initAmbientBokeh(container: HTMLElement, count = 14): void {
   }
 }
 
+export const MAX_ACTIVE_PARTICLES = 48;
+
+function appendBoundedParticle(layer: HTMLElement, node: HTMLElement, lifetimeMs: number): void {
+  while (layer.childElementCount >= MAX_ACTIVE_PARTICLES && layer.firstElementChild) {
+    layer.firstElementChild.remove();
+  }
+  layer.appendChild(node);
+  window.setTimeout(() => node.remove(), lifetimeMs);
+}
+
 export function spawnCoinRain(layer: HTMLElement, count = 26): void {
-  for (let i = 0; i < count; i++) {
+  const actualCount = Math.min(Math.max(0, Math.floor(count)), MAX_ACTIVE_PARTICLES);
+  for (let i = 0; i < actualCount; i++) {
     const coin = document.createElement("span");
     coin.className = "fx-coin";
     const size = 24 + Math.random() * 18;
@@ -39,13 +50,13 @@ export function spawnCoinRain(layer: HTMLElement, count = 26): void {
       <rect x="14.5" y="14.5" width="11" height="11" rx="1.2" fill="#c92e1e" stroke="#9e6d0d" stroke-width="1.5"/>
     </svg>`;
 
-    layer.appendChild(coin);
-    window.setTimeout(() => coin.remove(), (delay + duration) * 1000 + 180);
+    appendBoundedParticle(layer, coin, (delay + duration) * 1000 + 180);
   }
 }
 
 export function spawnMilkTeaRain(layer: HTMLElement, count = 12): void {
-  for (let i = 0; i < count; i++) {
+  const actualCount = Math.min(Math.max(0, Math.floor(count)), MAX_ACTIVE_PARTICLES);
+  for (let i = 0; i < actualCount; i++) {
     const item = document.createElement("span");
     item.className = "fx-milktea";
     const x = 8 + Math.random() * 84;
@@ -75,8 +86,7 @@ export function spawnMilkTeaRain(layer: HTMLElement, count = 12): void {
       </svg>`;
     }
 
-    layer.appendChild(item);
-    window.setTimeout(() => item.remove(), (delay + duration) * 1000 + 220);
+    appendBoundedParticle(layer, item, (delay + duration) * 1000 + 220);
   }
 }
 
@@ -95,8 +105,7 @@ export function spawnTapBurst(
   ripple.style.left = `${x}px`;
   ripple.style.top = `${y}px`;
   ripple.style.borderColor = accent;
-  layer.appendChild(ripple);
-  window.setTimeout(() => ripple.remove(), 520);
+  appendBoundedParticle(layer, ripple, 520);
 
   for (let i = 0; i < 6; i++) {
     const spark = document.createElement("span");
@@ -108,7 +117,6 @@ export function spawnTapBurst(
     spark.style.background = accent;
     spark.style.setProperty("--dx", `${(Math.cos(angle) * dist).toFixed(1)}px`);
     spark.style.setProperty("--dy", `${(Math.sin(angle) * dist).toFixed(1)}px`);
-    layer.appendChild(spark);
-    window.setTimeout(() => spark.remove(), 480);
+    appendBoundedParticle(layer, spark, 480);
   }
 }
