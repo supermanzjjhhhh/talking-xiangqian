@@ -1,5 +1,6 @@
 // Web Audio SFX, cloned Xiangqian voice + neural TTS with real-amplitude lip-sync, 16kHz WAV recorder, and Talking Tom pitch-up repeat
 
+import { BurstThrottle, parseRetryAfterSec } from "./clientGuard";
 import type { Emotion } from "./types";
 import {
   isTtsQueueAbortError,
@@ -54,6 +55,7 @@ export interface TtsCallbacks {
   onMouthPulse?: (open: boolean, level?: number) => void;
   onEnd?: () => void;
   onStateChange?: (state: TtsState, engine?: string) => void;
+  onRateLimit?: (retryAfterSec: number, message?: string) => void;
 }
 
 export interface SpeakOptions {
@@ -95,6 +97,17 @@ export class AudioEngine {
   private audioCache = new Map<string, AudioBuffer>();
   private prewarmInFlight = new Set<string>();
   private audioEngineCache = new Map<string, string>();
+  private sessionId: string | null = null;
+  // 动态 /api/tts 突发节流（10 秒内最多 5 次未命中本地缓存的云端合成请求，预克隆静态音频不受影响）
+  private dynamicTtsThrottle = new BurstThrottle(5, 10_000);
+
+  setSessionId(sessionId: string): void {
+    this.sessionId = sessionId.trim() || null;
+  }
+
+  resetDynamicTtsThrottle(): void {
+    this.dynamicTtsThrottle.reset();
+  }
 
   getContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -692,6 +705,7 @@ export class AudioEngine {
     cacheKey: string,
     seq: number,
     emotion: Emotion,
+    callbacks: TtsCallbacks,
     neuralVoice?: string,
   ): Promise<{
     buffer: AudioBuffer | null;
@@ -724,9 +738,26 @@ export class AudioEngine {
         if (seq !== this.speakSeq) {
           throw new TtsQueueAbortError();
         }
+
+        // 动态 /api/tts 节流与服务端 429 冷却保护（预克隆静态音频直接走本地静态资源，不消耗配额）
+        const guard = this.dynamicTtsThrottle.tryAcquire();
+        if (!guard.allowed) {
+          callbacks.onRateLimit?.(
+            guard.retryAfterSec,
+            guard.reason === "server_cooldown"
+              ? `语音合成太频繁，已切至兜底音色，请 ${guard.retryAfterSec} 秒后再试。`
+              : `语音播报点太快啦，已切至兜底音色，请 ${guard.retryAfterSec} 秒后再试。`,
+          );
+          throw new Error("tts_rate_limited");
+        }
+
+        const ttsHeaders: Record<string, string> = { "Content-Type": "application/json" };
+        if (this.sessionId) {
+          ttsHeaders["X-Session-Id"] = this.sessionId;
+        }
         const response = await fetch("/api/tts", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: ttsHeaders,
           body: JSON.stringify({
             text: chunkText,
             emotion,
@@ -739,6 +770,35 @@ export class AudioEngine {
           throw new TtsQueueAbortError();
         }
         if (!response.ok) {
+          if (response.status === 429) {
+            let bodyError: string | undefined;
+            let bodyRetryAfterSec: unknown;
+            try {
+              const errJson = (await response.json()) as {
+                error?: unknown;
+                retryAfterSec?: unknown;
+              };
+              if (typeof errJson.error === "string" && errJson.error.trim()) {
+                bodyError = errJson.error.trim();
+              }
+              bodyRetryAfterSec = errJson.retryAfterSec;
+            } catch {
+              // 非 JSON 响应体时忽略，仅使用 Retry-After 头
+            }
+            if (seq !== this.speakSeq) {
+              throw new TtsQueueAbortError();
+            }
+            const retryAfterSec = parseRetryAfterSec(
+              response.headers.get("Retry-After"),
+              bodyRetryAfterSec,
+              5,
+            );
+            this.dynamicTtsThrottle.setCooldown(retryAfterSec);
+            callbacks.onRateLimit?.(
+              retryAfterSec,
+              bodyError || `语音合成太频繁，已切至兜底音色，请 ${retryAfterSec} 秒后再试。`,
+            );
+          }
           throw new Error(`tts_http_${response.status}`);
         }
 
@@ -950,7 +1010,7 @@ export class AudioEngine {
     const preparePlan = (plan: ChunkPlan) =>
       plan.kind === "static"
         ? this.prepareStaticChunk(plan.urls, plan.text, seq)
-        : this.prepareDynamicChunk(plan.text, plan.cacheKey, seq, emotion, neuralVoice);
+        : this.prepareDynamicChunk(plan.text, plan.cacheKey, seq, emotion, callbacks, neuralVoice);
 
     // 首句未命中本地缓存时，向 UI 通知进入语音合成加载态
     if (!isPlanCached(plans[0])) {
