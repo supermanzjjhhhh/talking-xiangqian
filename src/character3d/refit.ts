@@ -13,12 +13,18 @@ function hitZone(name: string): TouchZone {
   return name.startsWith("shoe_") ? "feet" : "body";
 }
 
-// The glTF uses overlapping, double-sided cards. Keep the atlas's continuous
-// alpha and evaluate the broad hair sheen per vertex to limit overdraw cost.
+// glTF 发片为双面重叠结构。改用单 Pass alpha-tested + alphaToCoverage 渲染，
+// 配合深度写入避免后层发丝穿透，消除全分辨率 hair_core 克隆带来的双倍三角面与 z-fighting。
 function hairMaterial(source: THREE.MeshStandardMaterial): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({
-    name: source.name, map: source.map, side: THREE.DoubleSide, transparent: true,
-    depthWrite: false, forceSinglePass: true, toneMapped: false,
+    name: source.name,
+    map: source.map,
+    side: THREE.DoubleSide,
+    transparent: false,
+    depthWrite: true,
+    alphaTest: 0.45,
+    alphaToCoverage: true,
+    toneMapped: false,
   });
   mat.onBeforeCompile = (shader) => {
     const varying = "varying float sheenAmount;\n";
@@ -35,26 +41,6 @@ function hairMaterial(source: THREE.MeshStandardMaterial): THREE.MeshBasicMateri
     `);
   };
   return mat;
-}
-
-// Reuse the same geometry, texture and skeleton. Depth from the opaque cores
-// prevents rear locks showing through the front, while the tips stay soft.
-function addHairDepthPass(hair: THREE.SkinnedMesh): void {
-  const core = hair.clone(false);
-  core.name = "hair_core";
-  core.userData = {};
-  const source = hair.material as THREE.MeshBasicMaterial;
-  const mat = source.clone();
-  mat.onBeforeCompile = source.onBeforeCompile;
-  mat.transparent = false;
-  mat.depthWrite = true;
-  mat.alphaTest = 0.96;
-  mat.polygonOffset = true;
-  mat.polygonOffsetFactor = mat.polygonOffsetUnits = 1;
-  core.material = mat;
-  core.renderOrder = 1;
-  hair.renderOrder = 1;
-  hair.parent!.add(core);
 }
 
 function addContactShadow(root: THREE.Group): void {
@@ -125,8 +111,9 @@ function configureMesh(mesh: THREE.SkinnedMesh, hat: THREE.IUniform<boolean>): v
   const mat = mesh.material as THREE.MeshStandardMaterial;
   const name = mesh.name;
   mesh.userData.hitZone = hitZone(name);
-  mesh.receiveShadow = true;
-  mesh.castShadow = /^(hat_|head_skin|body_skin|torso_tshirt|shorts_chino|bag_)/.test(name);
+  // 关闭高面数角色网格的逐帧实时阴影投射，面部层次与接地感由 portraitShading 与 addContactShadow 提供。
+  mesh.receiveShadow = false;
+  mesh.castShadow = false;
   // All primitives share bind space. Pad for motion without skinning the entire model on the CPU.
   mesh.geometry.computeBoundingSphere();
   mesh.boundingSphere = mesh.geometry.boundingSphere!.clone();
@@ -267,7 +254,6 @@ function createRig(root: THREE.Group, resources: ModelResources): CharacterRig {
     );
     const hair = root.getObjectByName("hair_ribbons");
     if (!(hair instanceof THREE.SkinnedMesh)) throw new Error("写实版缺少发片");
-    addHairDepthPass(hair);
     addContactShadow(root);
     const motion = createRefitMotion(root);
     return {
