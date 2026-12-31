@@ -1,0 +1,121 @@
+import { expect, test } from "@playwright/test";
+import { attachErrorCollectors, mockSilentTts } from "./helpers/testUtils";
+
+test.describe("P1: Interactive props & Codex modal (#codex-modal)", () => {
+  test("triggers coin rain, milk tea rain, random quote, and body hotspot reactions", async ({
+    page,
+  }) => {
+    const errors = attachErrorCollectors(page);
+    await mockSilentTts(page);
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-desktop").click();
+
+    // 1. "发大财" -> spawns coin rain particles and updates bubble/chat
+    await page.locator('#action-grid-desktop [data-action="fortune"]').click();
+    await expect(page.locator("#fx-layer .fx-coin").first()).toBeVisible();
+    await expect(page.locator("#chat-list")).toContainText("金币雨");
+
+    // 2. Raise risk slightly first via "叫前姨", then "送奶茶" lowers risk & boosts mood
+    await page.locator('#action-grid-desktop [data-action="qianyi"]').click();
+    const riskBeforeMilkTea = Number(
+      await page.locator("#risk-bar-role").getAttribute("aria-valuenow"),
+    );
+    const moodBeforeMilkTea = Number(
+      await page.locator("#mood-bar-role").getAttribute("aria-valuenow"),
+    );
+
+    await page.locator('#action-grid-desktop [data-action="milktea"]').click();
+    await expect(page.locator("#fx-layer .fx-milktea").first()).toBeVisible();
+    const riskAfterMilkTea = Number(
+      await page.locator("#risk-bar-role").getAttribute("aria-valuenow"),
+    );
+    const moodAfterMilkTea = Number(
+      await page.locator("#mood-bar-role").getAttribute("aria-valuenow"),
+    );
+    expect(riskAfterMilkTea).toBeLessThan(riskBeforeMilkTea);
+    expect(moodAfterMilkTea).toBeGreaterThanOrEqual(moodBeforeMilkTea);
+
+    // 3. "名场面" -> displays random quote with meta line
+    await page.locator('#action-grid-desktop [data-action="quote"]').click();
+    await expect(page.locator("#speech-text")).not.toBeEmpty();
+    await expect(page.locator("#speech-meta")).toBeVisible();
+    await expect(page.locator("#speech-meta")).toContainText("·");
+
+    // 4. Body hotspot click reactions (head, face, body, feet)
+    for (const zone of ["head", "face", "body", "feet"] as const) {
+      const zoneBtn = page.locator(`#char-rig .hit-zone.zone-${zone}`);
+      await expect(zoneBtn).toBeVisible();
+      await zoneBtn.click({ force: true });
+      await expect(page.locator("#fx-layer .fx-ripple").first()).toBeAttached();
+      await expect(page.locator("#speech-text")).not.toBeEmpty();
+    }
+
+    errors.assertNoErrors();
+  });
+
+  test("supports #codex-modal search, category tabs, quote stage trigger, and close", async ({
+    page,
+  }) => {
+    const errors = attachErrorCollectors(page);
+    await mockSilentTts(page);
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-desktop").click();
+
+    // Open modal
+    await page.locator('#action-grid-desktop [data-action="codex"]').click();
+    const modal = page.locator("#codex-modal");
+    await expect(modal).toBeVisible();
+
+    const totalCards = await page.locator("#codex-grid .quote-card").count();
+    expect(totalCards).toBeGreaterThan(0);
+    await expect(page.locator("#codex-count")).toHaveText(`(${totalCards})`);
+
+    // Keyword search
+    await page.locator("#codex-search").fill("奶茶");
+    const searchedCount = await page.locator("#codex-grid .quote-card").count();
+    expect(searchedCount).toBeGreaterThan(0);
+    expect(searchedCount).toBeLessThan(totalCards);
+    await expect(page.locator("#codex-count")).toHaveText(`(${searchedCount} / ${totalCards})`);
+
+    // Clear search
+    await page.locator("#codex-search").fill("");
+    await expect(page.locator("#codex-grid .quote-card")).toHaveCount(totalCards);
+
+    // Category tab filtering
+    const tabs = page.locator("#codex-tabs .codex-tab");
+    const tabCount = await tabs.count();
+    expect(tabCount).toBeGreaterThan(1);
+
+    const secondTab = tabs.nth(1);
+    const chosenCategory = (await secondTab.textContent())?.trim() ?? "";
+    await secondTab.click();
+    await expect(secondTab).toHaveAttribute("aria-selected", "true");
+
+    const catLabels = await page.locator("#codex-grid .quote-card .quote-cat").allTextContents();
+    expect(catLabels.length).toBeGreaterThan(0);
+    for (const label of catLabels) {
+      expect(label.trim()).toBe(chosenCategory);
+    }
+
+    // Click a quote card -> closes modal, updates stage bubble & emotion
+    const firstCard = page.locator("#codex-grid .quote-card").first();
+    const quoteText = (await firstCard.locator(".quote-text").textContent())?.trim() ?? "";
+    await firstCard.click();
+
+    await expect(modal).toBeHidden();
+    await expect(page.locator("#speech-text")).toHaveText(quoteText);
+    await expect(page.locator("#speech-meta")).toContainText(chosenCategory);
+    const stageEmotion = await page.locator("#stage").getAttribute("data-emotion");
+    expect(["idle", "talk", "laugh", "annoyed", "surprised"]).toContain(stageEmotion);
+
+    // Re-open and close via close button
+    await page.locator('#action-grid-desktop [data-action="codex"]').click();
+    await expect(modal).toBeVisible();
+    await page.locator("#btn-close-codex").click();
+    await expect(modal).toBeHidden();
+
+    errors.assertNoErrors();
+  });
+});
