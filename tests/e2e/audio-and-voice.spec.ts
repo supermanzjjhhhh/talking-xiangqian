@@ -196,4 +196,110 @@ test.describe("P1: Audio / Voice pipeline & controls", () => {
     const emptyWavBody = (await emptyWav.json()) as { ok?: boolean; error?: string };
     expect(emptyWavBody.ok).toBe(false);
   });
+
+  test("shows subtle voice source badges (预克隆真声 / 实时真声 / 兜底音色) and friendly 429 feedback", async ({
+    page,
+  }) => {
+    test.skip(isLiveMode, "Skip mocked voice-source and 429 E2E test in read-only live mode");
+
+    const errors = attachErrorCollectors(page, {
+      allowConsoleError: /status of 429/i,
+    });
+
+    // 构造极简合法静音 WAV，确保 Chromium Web Audio / HTMLAudioElement 都能正常触发 playing
+    const makeTinyWavBuffer = () => {
+      const numSamples = 1600;
+      const buf = Buffer.alloc(44 + numSamples * 2);
+      buf.write("RIFF", 0);
+      buf.writeUInt32LE(36 + numSamples * 2, 4);
+      buf.write("WAVE", 8);
+      buf.write("fmt ", 12);
+      buf.writeUInt32LE(16, 16);
+      buf.writeUInt16LE(1, 20);
+      buf.writeUInt16LE(1, 22);
+      buf.writeUInt32LE(8000, 24);
+      buf.writeUInt32LE(16000, 28);
+      buf.writeUInt16LE(2, 32);
+      buf.writeUInt16LE(16, 34);
+      buf.write("data", 36);
+      buf.writeUInt32LE(numSamples * 2, 40);
+      return buf;
+    };
+    const tinyWav = makeTinyWavBuffer();
+
+    let chatCall = 0;
+    await page.route("**/api/chat", async (route) => {
+      chatCall += 1;
+      if (chatCall === 3) {
+        await route.fulfill({
+          status: 429,
+          contentType: "application/json; charset=utf-8",
+          headers: { "Retry-After": "6" },
+          body: JSON.stringify({
+            ok: false,
+            error: "你发得太快啦，先歇几秒再聊。",
+            retryAfterSec: 6,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({
+          ok: true,
+          reply:
+            chatCall === 1
+              ? "这是第一条走实时真声克隆的自由回复。"
+              : "这是第二条走云端兜底音色的自由回复。",
+          emotion: "talk",
+          moodDelta: 1,
+          blockRiskDelta: 0,
+          fallback: false,
+        }),
+      });
+    });
+
+    let ttsCall = 0;
+    await page.route("**/api/tts", async (route) => {
+      ttsCall += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "audio/wav",
+        headers: {
+          "X-TTS-Engine":
+            ttsCall === 1 ? "external-clone-hook" : "edge-neural:zh-TW-HsiaoYuNeural",
+        },
+        body: tinyWav,
+      });
+    });
+
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    // 1. 预克隆真声：点击名场面图鉴中的预蒸馏语录
+    await page.locator('#action-grid-desktop [data-action="codex"]').click();
+    await page.locator("#codex-grid .quote-card").first().click();
+    await expect(page.locator("#speech-meta")).toHaveAttribute("data-voice-source", "precloned");
+    await expect(page.locator("#speech-meta .speech-voice-source")).toHaveText("预克隆真声");
+
+    // 2. 实时真声：自由聊天返回 X-TTS-Engine: external-clone-hook
+    await page.locator("#chat-input").fill("测一下实时真声标签");
+    await page.locator("#btn-send").click();
+    await expect(page.locator("#speech-meta")).toHaveAttribute("data-voice-source", "live-clone");
+    await expect(page.locator("#speech-meta .speech-voice-source")).toHaveText("实时真声");
+
+    // 3. 兜底音色：自由聊天返回 X-TTS-Engine: edge-neural:*
+    await page.locator("#chat-input").fill("测一下兜底音色标签");
+    await page.locator("#btn-send").click();
+    await expect(page.locator("#speech-meta")).toHaveAttribute("data-voice-source", "fallback");
+    await expect(page.locator("#speech-meta .speech-voice-source")).toHaveText("兜底音色");
+
+    // 4. 服务端 429 限流友好提示
+    await page.locator("#chat-input").fill("触发限流提示");
+    await page.locator("#btn-send").click();
+    await expect(page.locator("#toast")).toContainText("你发得太快啦");
+    await expect(page.locator("#speech-text")).toContainText("歇 6 秒");
+
+    errors.assertNoErrors();
+  });
 });

@@ -1124,4 +1124,195 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(speechMeta.classList.contains("hidden")).toBe(true);
     expect(speechMeta.dataset.ttsState).toBeUndefined();
   });
+
+  it("displays subtle voice source badges for 预克隆真声, 实时真声, and 兜底音色 in #speech-meta", async () => {
+    vi.useRealTimers();
+    const audioModule = await import("../../src/audio");
+
+    const speakSpy = vi
+      .spyOn(audioModule.AudioEngine.prototype, "speak")
+      .mockImplementationOnce((_text, callbacks) => {
+        callbacks?.onStateChange?.("playing", "static-clip");
+      })
+      .mockImplementationOnce((_text, callbacks) => {
+        callbacks?.onStateChange?.("playing", "external-clone-hook");
+      })
+      .mockImplementationOnce((_text, callbacks) => {
+        callbacks?.onStateChange?.("playing", "edge-neural:zh-TW-HsiaoYuNeural");
+      });
+
+    let chatReplyIndex = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/chat")) {
+        chatReplyIndex += 1;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            reply: `自由回复第 ${chatReplyIndex} 句。`,
+            emotion: "talk",
+            moodDelta: 0,
+            blockRiskDelta: 0,
+            fallback: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            name: "向前",
+            models: { chat: [], stt: [], tts: ["zipvoice-distill-static", "zipvoice-distill-int8-live", "edge-neural-v2"] },
+            quotesCount: 48,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    await bootApp();
+    const speechMeta = document.getElementById("speech-meta")!;
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+
+    // 1. 预克隆真声（点击名场面）
+    document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="quote"]')!.click();
+    expect(speechMeta.classList.contains("hidden")).toBe(false);
+    expect(speechMeta.dataset.voiceSource).toBe("precloned");
+    expect(speechMeta.querySelector(".speech-voice-source")!.textContent).toBe("预克隆真声");
+    expect(speechMeta.querySelector(".speech-voice-source")!.getAttribute("aria-label")).toContain(
+      "预克隆真声",
+    );
+
+    // 2. 实时真声（自由聊天返回 external-clone-hook）
+    chatInput.value = "测试实时真声来源";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(speechMeta.dataset.voiceSource).toBe("live-clone");
+      expect(speechMeta.querySelector(".speech-voice-source")!.textContent).toBe("实时真声");
+    });
+
+    // 3. 兜底音色（自由聊天返回 edge-neural）
+    chatInput.value = "测试兜底音色来源";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(speechMeta.dataset.voiceSource).toBe("fallback");
+      expect(speechMeta.querySelector(".speech-voice-source")!.textContent).toBe("兜底音色");
+    });
+
+    speakSpy.mockRestore();
+  });
+
+  it("handles /api/chat 429 cooldown, duplicate submit debounce, and /api/stt 429 with friendly Chinese toasts", async () => {
+    const audioModule = await import("../../src/audio");
+    let chatCalls = 0;
+    let sttCalls = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/chat")) {
+        chatCalls += 1;
+        return new Response(
+          JSON.stringify({ ok: false, error: "你发得太快啦，先歇几秒再聊。", retryAfterSec: 8 }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "8",
+            },
+          },
+        );
+      }
+      if (url.includes("/api/stt")) {
+        sttCalls += 1;
+        return new Response(
+          JSON.stringify({ ok: false, error: "语音识别请求太频繁，稍等几秒再试。", retryAfterSec: 6 }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "6",
+            },
+          },
+        );
+      }
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            name: "向前",
+            models: { chat: [], stt: [], tts: ["zipvoice-distill-static", "edge-neural-v2"] },
+            quotesCount: 48,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    vi.spyOn(audioModule.AudioEngine.prototype, "startRecording").mockResolvedValue({
+      stop: async () => ({
+        wavBlob: new Blob(["wav-bytes"], { type: "audio/wav" }),
+        audioBuffer: { duration: 1.0 } as AudioBuffer,
+      }),
+      cancel: () => {},
+    });
+
+    await bootApp();
+
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    const toast = document.getElementById("toast")!;
+
+    // 1. /api/chat 返回 429 -> 展示友好中文提示并进入冷却期
+    chatInput.value = "触发限流测试消息一";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(chatCalls).toBe(1);
+    expect(toast.textContent).toContain("你发得太快啦");
+    expect(document.getElementById("speech-text")!.textContent).toContain("歇 8 秒");
+
+    // 冷却期内再次发送不同消息 -> 被前端节流拦下，不再请求 /api/chat
+    chatInput.value = "冷却期内的第二条消息";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flushMicrotasks();
+    expect(chatCalls).toBe(1);
+    expect(toast.textContent).toContain("秒后再聊");
+
+    // 2. /api/stt 返回 429 -> 展示友好中文提示，冷却期内再次录音不重复请求 /api/stt
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
+    btnMic.click();
+    await flushMicrotasks();
+    btnMic.click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(sttCalls).toBe(1);
+    expect(toast.textContent).toContain("语音识别请求太频繁");
+
+    // 冷却期内再次录音停止 -> 被前端 STT 节流拦截
+    btnMic.click();
+    await flushMicrotasks();
+    btnMic.click();
+    await flushMicrotasks();
+    expect(sttCalls).toBe(1);
+    expect(toast.textContent).toContain("语音识别太频繁");
+
+    // 3. 音色试听连点保护
+    document.getElementById("btn-voice-desktop")!.click();
+    const previewBtn = document.getElementById("btn-test-voice") as HTMLButtonElement;
+    previewBtn.click();
+    previewBtn.click();
+    expect(toast.textContent).toContain("试听点太快啦");
+  });
 });

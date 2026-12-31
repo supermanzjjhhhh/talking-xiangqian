@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker, { resolveCustomChatEndpoint, type Env } from "../src/worker/index";
+import {
+  checkRateLimit,
+  RATE_LIMIT_RULES,
+  resetRateLimiter,
+} from "../src/worker/rateLimit";
 import voiceManifest from "../src/data/voice_manifest.json";
 import personaClientPack from "../src/data/persona_client_pack.json";
 import personaCorpusPool from "../src/data/persona_corpus_pool.json";
@@ -962,3 +967,182 @@ describe("TTS helpers and /api/tts endpoint", () => {
     }
   });
 });
+
+describe("Worker API rate limiting", () => {
+  afterEach(() => {
+    resetRateLimiter();
+  });
+
+  it("enforces route-specific thresholds with HTTP 429, Retry-After header, and Simplified Chinese JSON", async () => {
+    resetRateLimiter();
+    const env = createMockEnv(async () => ({
+      response: JSON.stringify({
+        reply: "行吧。",
+        emotion: "talk",
+        blockRiskDelta: 0,
+        moodDelta: 1,
+        quotedCatchphrase: null,
+      }),
+    }));
+
+    // /api/stt 阈值最严格（8 次/分钟），第 9 次触发 429
+    const sttIp = "203.0.113.11";
+    for (let i = 0; i < RATE_LIMIT_RULES.stt.maxRequests; i++) {
+      const res = await worker.fetch(
+        new Request("https://xiangqian.test/api/stt", {
+          method: "POST",
+          headers: {
+            "Content-Type": "audio/wav",
+            "CF-Connecting-IP": sttIp,
+          },
+          body: new Uint8Array(0),
+        }),
+        env,
+      );
+      expect(res.status).toBe(400);
+    }
+
+    const sttLimited = await worker.fetch(
+      new Request("https://xiangqian.test/api/stt", {
+        method: "POST",
+        headers: {
+          "Content-Type": "audio/wav",
+          "CF-Connecting-IP": sttIp,
+        },
+        body: new Uint8Array(0),
+      }),
+      env,
+    );
+    expect(sttLimited.status).toBe(429);
+    expect(Number(sttLimited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    expect(sttLimited.headers.get("X-RateLimit-Remaining")).toBe("0");
+    const sttJson = (await sttLimited.json()) as {
+      ok: boolean;
+      error: string;
+      retryAfterSec: number;
+    };
+    expect(sttJson.ok).toBe(false);
+    expect(sttJson.error).toContain("语音识别");
+    expect(sttJson.retryAfterSec).toBeGreaterThanOrEqual(1);
+
+    // /api/tts 阈值（12 次/分钟），第 13 次触发 429
+    const ttsIp = "203.0.113.12";
+    for (let i = 0; i < RATE_LIMIT_RULES.tts.maxRequests; i++) {
+      const res = await worker.fetch(
+        new Request("https://xiangqian.test/api/tts", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": ttsIp,
+          },
+          body: JSON.stringify({ text: "" }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(400);
+    }
+
+    const ttsLimited = await worker.fetch(
+      new Request("https://xiangqian.test/api/tts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": ttsIp,
+        },
+        body: JSON.stringify({ text: "测试限流" }),
+      }),
+      env,
+    );
+    expect(ttsLimited.status).toBe(429);
+    expect(Number(ttsLimited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    const ttsJson = (await ttsLimited.json()) as { ok: boolean; error: string };
+    expect(ttsJson.ok).toBe(false);
+    expect(ttsJson.error).toContain("语音合成");
+
+    // /api/chat 阈值相对宽松（20 次/分钟），第 21 次触发 429
+    const chatIp = "203.0.113.13";
+    for (let i = 0; i < RATE_LIMIT_RULES.chat.maxRequests; i++) {
+      const res = await worker.fetch(
+        new Request("https://xiangqian.test/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": chatIp,
+          },
+          body: JSON.stringify({ message: "你好" }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const chatLimited = await worker.fetch(
+      new Request("https://xiangqian.test/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": chatIp,
+        },
+        body: JSON.stringify({ message: "你好" }),
+      }),
+      env,
+    );
+    expect(chatLimited.status).toBe(429);
+    expect(Number(chatLimited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    const chatJson = (await chatLimited.json()) as { ok: boolean; error: string };
+    expect(chatJson.ok).toBe(false);
+    expect(chatJson.error).toContain("发得太快");
+
+    // /api/health 不受限流影响
+    const healthRes = await worker.fetch(
+      new Request("https://xiangqian.test/api/health", {
+        headers: { "CF-Connecting-IP": chatIp },
+      }),
+      env,
+    );
+    expect(healthRes.status).toBe(200);
+  });
+
+  it("isolates sessions behind a shared IP while still capping IP aggregate traffic and recovers after window", () => {
+    resetRateLimiter();
+    const baseNow = 1_700_000_000_000;
+    const sharedIp = "198.51.100.77";
+    const mkReq = (sid: string) =>
+      new Request("https://xiangqian.test/api/stt", {
+        method: "POST",
+        headers: {
+          "CF-Connecting-IP": sharedIp,
+          "X-Session-Id": sid,
+        },
+      });
+
+    // 会话 A 消耗完 8 次配额
+    for (let i = 0; i < RATE_LIMIT_RULES.stt.maxRequests; i++) {
+      expect(checkRateLimit("stt", mkReq("session_alpha_001"), baseNow + i * 10).allowed).toBe(true);
+    }
+    const blockedA = checkRateLimit("stt", mkReq("session_alpha_001"), baseNow + 100);
+    expect(blockedA.allowed).toBe(false);
+    expect(blockedA.dimension).toBe("session");
+
+    // 同一 NAT IP 下的会话 B 仍有独立配额（8 次）
+    for (let i = 0; i < RATE_LIMIT_RULES.stt.maxRequests; i++) {
+      expect(checkRateLimit("stt", mkReq("session_beta_002"), baseNow + 200 + i * 10).allowed).toBe(
+        true,
+      );
+    }
+
+    // 此时该 IP 聚合已达 16 次上限，即便轮换新会话 C 仍会被 IP 维度拦下
+    const blockedC = checkRateLimit("stt", mkReq("session_gamma_003"), baseNow + 500);
+    expect(blockedC.allowed).toBe(false);
+    expect(blockedC.dimension).toBe("ip");
+
+    // 超过 60 秒窗口后自动恢复
+    const recovered = checkRateLimit(
+      "stt",
+      mkReq("session_alpha_001"),
+      baseNow + RATE_LIMIT_RULES.stt.windowMs + 1000,
+    );
+    expect(recovered.allowed).toBe(true);
+  });
+});
+
