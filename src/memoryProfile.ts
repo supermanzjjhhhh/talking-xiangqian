@@ -183,6 +183,15 @@ function hydrateBaseState(
   now: Date,
   validQuoteIds?: ReadonlySet<string>,
 ): PersistedState {
+  const profile = sanitizeProfile(parsed.profile, now, validQuoteIds);
+  const rawStats = normalizeStats(parsed.stats);
+  const stats: InteractionStats = {
+    ...rawStats,
+    blockCount: Math.max(rawStats.blockCount, profile.blockedCount),
+    milkTeaCount: Math.max(rawStats.milkTeaCount, profile.milkteaCount),
+    quoteCount: Math.max(rawStats.quoteCount, profile.unlockedQuoteIds.length),
+  };
+
   return {
     version: 2,
     mood: typeof parsed.mood === "number" ? clampInt(parsed.mood, 0, 100) : 65,
@@ -201,8 +210,8 @@ function hydrateBaseState(
       glasses: parsed.accessories?.glasses !== false,
       bag: parsed.accessories?.bag !== false,
     },
-    profile: sanitizeProfile(parsed.profile, now, validQuoteIds),
-    stats: normalizeStats(parsed.stats),
+    profile,
+    stats,
   };
 }
 
@@ -260,6 +269,18 @@ export function loadAndMigrateState(
   }
 
   const state = hydrateBaseState(parsed, now, validQuoteIds);
+  if (!hasSavedProfile) {
+    state.profile.blockedCount = clampInt(
+      Math.max(state.profile.blockedCount, state.stats.blockCount),
+      0,
+      9999,
+    );
+    state.profile.milkteaCount = clampInt(
+      Math.max(state.profile.milkteaCount, state.stats.milkTeaCount),
+      0,
+      9999,
+    );
+  }
   const previousDate = hasSavedProfile ? state.profile.lastVisitDate : null;
   const previousPeriod = hasSavedProfile ? state.profile.lastVisitPeriod : null;
 

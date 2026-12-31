@@ -150,10 +150,25 @@ describe("分享卡片客户端集成：互动统计持久化与多触点预览�
     expect(saved.blockRisk).toBe(100);
     expect(saved.stats.blockCount).toBe(1);
 
-    // 递奶茶解封 -> milkTeaCount 再 + 1
+    // 递奶茶解封 -> milkTeaCount 再 + 1，且与 profile 计数保持一致
     document.getElementById("btn-unblock")!.click();
     saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     expect(saved.stats.milkTeaCount).toBe(2);
+    expect(saved.profile.milkteaCount).toBe(2);
+    expect(saved.profile.blockedCount).toBe(1);
+
+    // 聊天重置不应误清长期 stats 与 profile 计数
+    const interactionsBeforeReset = saved.stats.totalInteractions;
+    document.getElementById("btn-reset")!.click();
+    document.getElementById("btn-reset-confirm")!.click();
+    saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.stats.blockCount).toBe(1);
+    expect(saved.stats.milkTeaCount).toBe(2);
+    expect(saved.stats.fortuneCount).toBe(1);
+    expect(saved.stats.quoteCount).toBe(1);
+    expect(saved.stats.totalInteractions).toBe(interactionsBeforeReset);
+    expect(saved.profile.blockedCount).toBe(1);
+    expect(saved.profile.milkteaCount).toBe(2);
   });
 
   it("支持从工具栏、拉黑弹窗与图鉴卡片打开预览弹窗，切换模板与关闭时及时释放 ObjectURL", async () => {

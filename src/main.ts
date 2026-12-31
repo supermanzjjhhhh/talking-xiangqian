@@ -1347,7 +1347,12 @@ async function openShareCard(
     emotion: overrides?.emotion ?? stageManager.currentEmotion,
     mood: persisted.mood,
     blockRisk: persisted.blockRisk,
-    stats: { ...persisted.stats },
+    stats: {
+      ...persisted.stats,
+      blockCount: Math.max(persisted.stats.blockCount, persisted.profile.blockedCount),
+      milkTeaCount: Math.max(persisted.stats.milkTeaCount, persisted.profile.milkteaCount),
+      quoteCount: Math.max(persisted.stats.quoteCount, persisted.profile.unlockedQuoteIds.length),
+    },
     siteUrl,
   };
 
@@ -2369,8 +2374,11 @@ function bindEvents(): void {
     syncMeters();
     setEmotion("idle");
     updateSpeechBubble("又重新开始了。你就是太闲。", null);
-    appendMessage({ role: "system", content: "状态与对话已重置" });
-    appendMessage({ role: "assistant", content: "又重新开始了。你就是太闲。", emotion: "idle" });
+    appendMessage({ role: "system", content: "状态与对话已重置" }, { countInteraction: false });
+    appendMessage(
+      { role: "assistant", content: "又重新开始了。你就是太闲。", emotion: "idle" },
+      { countInteraction: false },
+    );
     saveState(persisted);
     resetUndo.arm(snapshot, () => {
       if (resetBarMode === "undo") {
@@ -2511,12 +2519,15 @@ function init(): void {
     if (loadResult.isCrossPeriodRevisit && persisted.blockRisk < 100) {
       const nowInfo = getBeijingDateInfo();
       const greeting = pickTimeGreeting(nowInfo.period);
-      appendMessage({
-        role: "assistant",
-        content: greeting.text,
-        emotion: greeting.emotion,
-        meta: `北京时间 · ${nowInfo.periodLabel}`,
-      });
+      appendMessage(
+        {
+          role: "assistant",
+          content: greeting.text,
+          emotion: greeting.emotion,
+          meta: `北京时间 · ${nowInfo.periodLabel}`,
+        },
+        { countInteraction: false },
+      );
       updateSpeechBubble(greeting.text, `北京时间 · ${nowInfo.periodLabel}`);
       setEmotion(greeting.emotion, 4800);
     } else {
