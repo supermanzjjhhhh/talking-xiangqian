@@ -669,4 +669,185 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(btnMic.disabled).toBe(false);
     expect(fortuneBtn.disabled).toBe(false);
   });
+
+  it("updates #voice-popover-desc accurately from /api/health models.tts", async () => {
+    // Without zipvoice-distill-int8-live
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            name: "向前",
+            models: { chat: [], stt: [], tts: ["zipvoice-distill-static", "edge-neural-v2"] },
+            quotesCount: 48,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    await bootApp();
+    document.getElementById("btn-voice-desktop")!.click();
+    const descWithoutLive = document.getElementById("voice-popover-desc")!.textContent!;
+    expect(descWithoutLive).toContain("未开启实时真声克隆");
+    expect(descWithoutLive).toContain("云端晓雨自动兜底");
+
+    // /api/health is only requested once
+    const healthCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/api/health"));
+    expect(healthCalls).toHaveLength(1);
+  });
+
+  it("rolls back previewed voice and preserves mute state on #btn-close-voice and Escape", async () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 65,
+        blockRisk: 15,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    const ttsBodies: Array<{ voice?: string }> = [];
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/tts")) {
+        if (init?.body) ttsBodies.push(JSON.parse(String(init.body)));
+        return new Response(null, { status: 500 });
+      }
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            name: "向前",
+            models: { chat: [], stt: [], tts: ["zipvoice-distill-static", "edge-neural-v2"] },
+            quotesCount: 48,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    await bootApp();
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+
+    // Open popover, pick another voice, click preview while muted, then close via #btn-close-voice
+    document.getElementById("btn-voice-desktop")!.click();
+    const voiceSelect = document.getElementById("voice-select") as HTMLSelectElement;
+    voiceSelect.value = "neural:zh-CN-XiaoxiaoNeural";
+    document.getElementById("btn-test-voice")!.click();
+    await flushMicrotasks();
+
+    expect(ttsBodies[0]?.voice).toBe("zh-CN-XiaoxiaoNeural");
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+
+    document.getElementById("btn-close-voice")!.click();
+    expect(document.getElementById("voice-popover")!.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+
+    // Reopen -> selection must still be "auto"
+    document.getElementById("btn-voice-desktop")!.click();
+    expect(voiceSelect.value).toBe("auto");
+
+    // Switch again, preview, and dismiss via Escape
+    voiceSelect.value = "neural:zh-CN-XiaoyiNeural";
+    document.getElementById("btn-test-voice")!.click();
+    await flushMicrotasks();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    expect(document.getElementById("voice-popover")!.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.muted).toBe(true);
+    expect(saved.voiceURI).toBe("auto");
+  });
+
+  it("shows inline loading and fallback/silent status in #speech-meta and guards against stale speakSeq", async () => {
+    vi.useRealTimers();
+    let resolveFirstTts!: (res: Response) => void;
+    const firstTtsPromise = new Promise<Response>((resolve) => {
+      resolveFirstTts = resolve;
+    });
+
+    let ttsCall = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/chat")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            reply: "第一条未预蒸馏自由测试回复。",
+            emotion: "talk",
+            moodDelta: 0,
+            blockRiskDelta: 0,
+            fallback: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/tts")) {
+        ttsCall += 1;
+        return ttsCall === 1 ? firstTtsPromise : new Response(null, { status: 500 });
+      }
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            name: "向前",
+            models: { chat: [], stt: [], tts: ["zipvoice-distill-static", "edge-neural-v2"] },
+            quotesCount: 48,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    await bootApp();
+
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    const speechMeta = document.getElementById("speech-meta")!;
+
+    chatInput.value = "测试语音加载状态";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    // While /api/tts is pending, #speech-meta displays loading status
+    await vi.waitFor(() => {
+      expect(speechMeta.classList.contains("hidden")).toBe(false);
+      expect(speechMeta.textContent).toContain("语音合成中");
+      expect(speechMeta.dataset.ttsState).toBe("loading");
+    });
+
+    // Fail /api/tts -> jsdom has no speechSynthesis -> silent visual-only mode
+    resolveFirstTts(new Response(null, { status: 500 }));
+    await vi.waitFor(() => {
+      expect(speechMeta.classList.contains("hidden")).toBe(false);
+      expect(speechMeta.textContent).toContain("无声口型模式");
+      expect(speechMeta.dataset.ttsState).toBe("silent");
+    });
+
+    // Reset (with inline confirmation) clears bubble & increments speakSeq so stale callbacks cannot overwrite new state
+    document.getElementById("btn-reset")!.click();
+    document.getElementById("btn-reset-confirm")!.click();
+    expect(speechMeta.classList.contains("hidden")).toBe(true);
+    expect(speechMeta.dataset.ttsState).toBeUndefined();
+  });
 });
