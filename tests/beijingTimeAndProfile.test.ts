@@ -254,4 +254,78 @@ describe("memoryProfile", () => {
     expect(impression.comment).not.toContain("！");
     expect(impression.comment).not.toContain("～");
   });
+
+  it("reconciles stats with profile counts for PR #21 v2 saves and v1 saves with stats", () => {
+    // PR #21 v2 save without stats -> stats picks up profile counts
+    const v2WithoutStats = createMemoryStorage({
+      [STORAGE_KEY]: JSON.stringify({
+        version: 2,
+        mood: 60,
+        blockRisk: 25,
+        messages: [],
+        muted: false,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true, bag: true },
+        profile: {
+          firstVisitAt: 1700000000000,
+          lastVisitDate: "2026-04-15",
+          lastVisitPeriod: "trading",
+          streakDays: 2,
+          totalVisitDays: 3,
+          blockedCount: 4,
+          milkteaCount: 6,
+          unlockedQuoteIds: ["q01", "q02", "q03"],
+        },
+      }),
+    });
+
+    const loadedV2 = loadAndMigrateState(
+      v2WithoutStats,
+      new Date("2026-04-15T10:00:00+08:00"),
+      validQuoteIds,
+    );
+    expect(loadedV2.state.stats.blockCount).toBe(4);
+    expect(loadedV2.state.stats.milkTeaCount).toBe(6);
+    expect(loadedV2.state.stats.quoteCount).toBe(3);
+
+    // Legacy v1 save that already contained stats -> migrates both stats and profile counts
+    const v1WithStats = createMemoryStorage({
+      [LEGACY_STORAGE_KEY]: JSON.stringify({
+        mood: 75,
+        blockRisk: 10,
+        messages: [],
+        muted: false,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        stats: {
+          blockCount: 2,
+          milkTeaCount: 5,
+          fortuneCount: 3,
+          quoteCount: 4,
+          totalInteractions: 14,
+        },
+      }),
+    });
+
+    const migrated = loadAndMigrateState(
+      v1WithStats,
+      new Date("2026-04-15T10:00:00+08:00"),
+      validQuoteIds,
+    );
+    expect(migrated.migratedFromV1).toBe(true);
+    expect(migrated.state.stats).toEqual({
+      blockCount: 2,
+      milkTeaCount: 5,
+      fortuneCount: 3,
+      quoteCount: 4,
+      totalInteractions: 14,
+    });
+    expect(migrated.state.profile.blockedCount).toBe(2);
+    expect(migrated.state.profile.milkteaCount).toBe(5);
+  });
 });

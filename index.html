@@ -68,6 +68,10 @@
       <symbol id="icon-drawer" viewBox="0 0 24 24">
         <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
       </symbol>
+      <symbol id="icon-share" viewBox="0 0 24 24">
+        <path d="M12 3v11M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
       <symbol id="icon-profile" viewBox="0 0 24 24">
         <rect x="4" y="3.5" width="16" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
         <circle cx="12" cy="9.5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7" />
@@ -182,6 +186,10 @@
             <span>记录</span>
             <span class="drawer-badge hidden" id="drawer-count-desktop" aria-hidden="true">0</span>
           </button>
+          <button type="button" class="util-btn util-btn-share" id="btn-share-desktop" aria-label="生成分享卡片" title="生成分享卡片">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-share"></use></svg>
+            <span>分享</span>
+          </button>
         </section>
       </aside>
 
@@ -226,6 +234,9 @@
                   <button type="button" class="hud-icon-btn" id="btn-drawer-mobile" aria-label="聊天记录" aria-controls="chat-panel" aria-expanded="false" aria-pressed="false">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-drawer"></use></svg>
                     <span class="drawer-badge hidden" id="drawer-count-mobile" aria-hidden="true">0</span>
+                  </button>
+                  <button type="button" class="hud-icon-btn" id="btn-share-mobile" aria-label="分享卡片">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-share"></use></svg>
                   </button>
                 </div>
               </div>
@@ -320,6 +331,10 @@
                 <button type="button" class="unblock-btn" id="btn-unblock">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M5.5 9h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10.5" cy="17" r="1.1" fill="currentColor"/><circle cx="13.5" cy="17" r="1.1" fill="currentColor"/><circle cx="12" cy="14.6" r="1.1" fill="currentColor"/></svg>
                   <span>递杯20块奶茶认错 / 求放出来</span>
+                </button>
+                <button type="button" class="block-share-btn" id="btn-share-block">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-share"></use></svg>
+                  <span>晒拉黑通知单</span>
                 </button>
               </div>
             </div>
@@ -505,6 +520,51 @@
         </div>
 
         <div class="codex-grid" id="codex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Share Card 9:16 Preview Modal -->
+    <div class="modal-overlay hidden" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+      <div class="modal-sheet share-modal-sheet">
+        <header class="modal-head">
+          <div>
+            <h2 id="share-modal-title">一键生成 9:16 分享卡片</h2>
+            <p class="modal-sub">纯前端高清绘制，三套模板随心切换，不上传聊天记录。</p>
+          </div>
+          <button type="button" class="icon-ghost-btn modal-close" id="btn-close-share" aria-label="关闭分享弹窗">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="share-template-tabs" id="share-template-tabs" role="tablist" aria-label="卡片模板切换">
+          <button type="button" role="tab" class="share-tab is-active" data-share-template="quote" aria-selected="true">
+            名场面金句海报
+          </button>
+          <button type="button" role="tab" class="share-tab" data-share-template="block" aria-selected="false">
+            微信拉黑通知单
+          </button>
+          <button type="button" role="tab" class="share-tab" data-share-template="report" aria-selected="false">
+            2026年度毒舌报告
+          </button>
+        </div>
+
+        <div class="share-preview-stage">
+          <div class="share-preview-frame">
+            <img id="share-preview-img" class="share-preview-img" alt="分享卡片预览" />
+            <div class="share-loading hidden" id="share-loading" role="status">正在绘制 9:16 高清海报…</div>
+          </div>
+          <p class="share-wechat-hint" id="share-wechat-hint">长按上方图片可直接保存或转发，桌面端可点下方按钮一键下载 PNG</p>
+        </div>
+
+        <div class="share-modal-actions">
+          <button type="button" class="secondary-btn share-action-btn hidden" id="btn-share-native">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-share"></use></svg>
+            <span>调用系统分享</span>
+          </button>
+          <button type="button" class="primary-btn share-action-btn" id="btn-share-download">
+            <span>保存 PNG 图片</span>
+          </button>
+        </div>
       </div>
     </div>
 

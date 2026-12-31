@@ -272,3 +272,42 @@ export interface UiMessage {
   viaVoice?: boolean;
   status?: MessageStatus;
 }
+
+/** 本地持久化的轻量互动统计数据，用于生成年度毒舌报告 */
+export interface InteractionStats {
+  blockCount: number;
+  milkTeaCount: number;
+  fortuneCount: number;
+  quoteCount: number;
+  totalInteractions: number;
+}
+
+/** 分享卡片模板类型：金句海报 / 微信拉黑通知单 / 2026年度毒舌报告 */
+export type ShareCardTemplate = "quote" | "block" | "report";
+
+/** 分享卡片渲染上下文载荷 */
+export interface ShareCardPayload {
+  /** 主金句文本（当前气泡或选中的名场面语录） */
+  quoteText: string;
+  /** 语录分类标签 */
+  quoteCategory?: string;
+  /** 语录日期标签 */
+  quoteDate?: string;
+  /** 语录场景说明或气泡元信息 */
+  quoteScene?: string;
+  /** 触发拉黑时被拒收的最后一句消息 */
+  rejectedMessage: string;
+  /** 拉黑彩蛋吐槽批注 */
+  blockNote?: string;
+  /** 当前角色情绪（用于 2D 降级立绘匹配） */
+  emotion: Emotion;
+  /** 当前心情值 (0-100) */
+  mood: number;
+  /** 当前拉黑风险值 (0-100) */
+  blockRisk: number;
+  /** 互动统计数据 */
+  stats: InteractionStats;
+  /** 站点分享链接基础地址 */
+  siteUrl: string;
+}
+

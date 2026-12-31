@@ -7,6 +7,7 @@ import {
 import type {
   BeijingPeriod,
   IconicQuote,
+  InteractionStats,
   UiMessage,
   UserProfile,
   UserProfileSummary,
@@ -28,6 +29,7 @@ export interface PersistedState {
   lastRejectedMsg: string;
   accessories: Accessories;
   profile: UserProfile;
+  stats: InteractionStats;
 }
 
 export interface LoadStateResult {
@@ -76,6 +78,33 @@ export function createDefaultProfile(now: Date = new Date()): UserProfile {
   };
 }
 
+function normalizeCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : 0;
+}
+
+export function createDefaultStats(): InteractionStats {
+  return {
+    blockCount: 0,
+    milkTeaCount: 0,
+    fortuneCount: 0,
+    quoteCount: 0,
+    totalInteractions: 0,
+  };
+}
+
+export function normalizeStats(raw: unknown): InteractionStats {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Partial<InteractionStats>;
+  return {
+    blockCount: normalizeCount(s.blockCount),
+    milkTeaCount: normalizeCount(s.milkTeaCount),
+    fortuneCount: normalizeCount(s.fortuneCount),
+    quoteCount: normalizeCount(s.quoteCount),
+    totalInteractions: normalizeCount(s.totalInteractions),
+  };
+}
+
 export function createDefaultState(now: Date = new Date()): PersistedState {
   return {
     version: 2,
@@ -89,6 +118,7 @@ export function createDefaultState(now: Date = new Date()): PersistedState {
     lastRejectedMsg: "前姨在干嘛呢？",
     accessories: { hat: true, glasses: true, bag: true },
     profile: createDefaultProfile(now),
+    stats: createDefaultStats(),
   };
 }
 
@@ -153,6 +183,15 @@ function hydrateBaseState(
   now: Date,
   validQuoteIds?: ReadonlySet<string>,
 ): PersistedState {
+  const profile = sanitizeProfile(parsed.profile, now, validQuoteIds);
+  const rawStats = normalizeStats(parsed.stats);
+  const stats: InteractionStats = {
+    ...rawStats,
+    blockCount: Math.max(rawStats.blockCount, profile.blockedCount),
+    milkTeaCount: Math.max(rawStats.milkTeaCount, profile.milkteaCount),
+    quoteCount: Math.max(rawStats.quoteCount, profile.unlockedQuoteIds.length),
+  };
+
   return {
     version: 2,
     mood: typeof parsed.mood === "number" ? clampInt(parsed.mood, 0, 100) : 65,
@@ -171,7 +210,8 @@ function hydrateBaseState(
       glasses: parsed.accessories?.glasses !== false,
       bag: parsed.accessories?.bag !== false,
     },
-    profile: sanitizeProfile(parsed.profile, now, validQuoteIds),
+    profile,
+    stats,
   };
 }
 
@@ -229,6 +269,18 @@ export function loadAndMigrateState(
   }
 
   const state = hydrateBaseState(parsed, now, validQuoteIds);
+  if (!hasSavedProfile) {
+    state.profile.blockedCount = clampInt(
+      Math.max(state.profile.blockedCount, state.stats.blockCount),
+      0,
+      9999,
+    );
+    state.profile.milkteaCount = clampInt(
+      Math.max(state.profile.milkteaCount, state.stats.milkTeaCount),
+      0,
+      9999,
+    );
+  }
   const previousDate = hasSavedProfile ? state.profile.lastVisitDate : null;
   const previousPeriod = hasSavedProfile ? state.profile.lastVisitPeriod : null;
 

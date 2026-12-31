@@ -38,5 +38,7 @@ export interface AvatarAdapter {
   setAccessories?(values: Accessories): void;
   setCameraPreset?(preset: CameraPreset): void;
   resetOrbit?(): void;
+  /** 捕获当前 2D/3D 舞台角色画面，供分享卡片引擎合成；不可用或失败时返回 null */
+  captureFrame?(): CanvasImageSource | null;
   dispose(): void;
 }

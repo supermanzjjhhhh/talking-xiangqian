@@ -295,6 +295,34 @@ export class CharacterStage3D implements AvatarAdapter {
     this.tapImpulse = 1.0;
   }
 
+  /**
+   * 同步渲染一帧并立即拷贝到离屏 2D 画布。
+   * 不常开 preserveDrawingBuffer 以节省移动端显存开销；上下文丢失或异常时返回 null 触发 2D 降级。
+   */
+  captureFrame(): CanvasImageSource | null {
+    if (!this.view || !this.rig) return null;
+    try {
+      const { renderer } = this.view;
+      const gl = renderer.getContext();
+      if (gl && typeof gl.isContextLost === "function" && gl.isContextLost()) {
+        return null;
+      }
+      renderer.render(this.scene, this.camera);
+      const src = renderer.domElement;
+      if (!src || src.width <= 0 || src.height <= 0) return null;
+
+      const offscreen = document.createElement("canvas");
+      offscreen.width = src.width;
+      offscreen.height = src.height;
+      const ctx = offscreen.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(src, 0, 0);
+      return offscreen;
+    } catch {
+      return null;
+    }
+  }
+
   triggerReaction(cue: ReactionCue): void {
     const duration = REACTION_DURATIONS[cue];
     this.activeReaction = {

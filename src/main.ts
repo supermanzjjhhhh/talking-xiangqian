@@ -62,6 +62,8 @@ import type {
   ReactionItem,
   SeasonalFxKey,
   SeasonalPack,
+  ShareCardPayload,
+  ShareCardTemplate,
   SttApiResponse,
   TimeGreetingItem,
   TouchZone,
@@ -158,6 +160,7 @@ const blockOverlay = document.getElementById("block-overlay") as HTMLDivElement;
 const blockLastMsg = document.getElementById("block-last-msg") as HTMLSpanElement;
 const blockEggNote = document.getElementById("block-egg-note") as HTMLParagraphElement;
 const btnUnblock = document.getElementById("btn-unblock") as HTMLButtonElement;
+const btnShareBlock = document.getElementById("btn-share-block") as HTMLButtonElement | null;
 
 const starterRow = document.getElementById("starter-row") as HTMLDivElement;
 const chatForm = document.getElementById("chat-form") as HTMLFormElement;
@@ -193,6 +196,9 @@ const muteLabelDesktop = document.getElementById("mute-label-desktop") as HTMLSp
 const btnMuteMobile = document.getElementById("btn-mute-mobile") as HTMLButtonElement;
 const btnVoiceDesktop = document.getElementById("btn-voice-desktop") as HTMLButtonElement;
 const btnVoiceMobile = document.getElementById("btn-voice-mobile") as HTMLButtonElement;
+const btnShareDesktop = document.getElementById("btn-share-desktop") as HTMLButtonElement | null;
+const btnShareMobile = document.getElementById("btn-share-mobile") as HTMLButtonElement | null;
+const shareModalEl = document.getElementById("share-modal") as HTMLDivElement | null;
 
 const voicePopover = document.getElementById("voice-popover") as HTMLDivElement;
 const voicePopoverDesc = document.getElementById("voice-popover-desc") as HTMLParagraphElement;
@@ -286,6 +292,7 @@ let healthFetchPromise: Promise<void> | null = null;
 let voicePopoverSnapshot: { voiceId: string; muted: boolean } | null = null;
 let resetBarMode: "hidden" | "confirm" | "undo" = "hidden";
 const resetUndo = createResetUndoController(RESET_UNDO_TIMEOUT_MS);
+let closeLoadedShareModal: (() => void) | null = null;
 
 // Session-only in-memory combo & phone call states (never persisted to localStorage)
 const COMBO_WINDOW_MS = 1800;
@@ -713,6 +720,7 @@ function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
   saveState(persisted);
 
   if (!wasBlocked && persisted.blockRisk >= 100) {
+    persisted.stats.blockCount += 1;
     persisted.profile.blockedCount += 1;
     syncProfileUI();
     saveState(persisted);
@@ -1166,6 +1174,7 @@ function collapseResetConfirmIfOpen(): void {
 
 function appendMessage(
   msg: Omit<UiMessage, "id" | "timestamp"> & { timestamp?: number },
+  options?: { countInteraction?: boolean },
 ): UiMessage {
   clearActiveResetUndo();
   const entry: UiMessage = {
@@ -1176,6 +1185,9 @@ function appendMessage(
   persisted.messages.push(entry);
   if (persisted.messages.length > 40) {
     persisted.messages = persisted.messages.slice(-40);
+  }
+  if (options?.countInteraction !== false && msg.role !== "system") {
+    persisted.stats.totalInteractions += 1;
   }
   renderChatList();
   saveState(persisted);
@@ -1330,6 +1342,7 @@ function performReaction(
 function performQuote(quote: IconicQuote): void {
   recordQuoteUnlock(quote.id);
   const meta = `${quote.date} · ${quote.category} · ${quote.scene}`;
+  persisted.stats.quoteCount += 1;
   audio.playSparkle();
   stageManager.triggerTapBounce();
   setEmotion(quote.emotion, 6000);
@@ -1341,6 +1354,52 @@ function performQuote(quote: IconicQuote): void {
     meta: `${quote.date} · ${quote.category}`,
   });
   speakWithLipSync(quote.text, quote.emotion);
+}
+
+/**
+ * 构建当前分享卡片载荷并通过动态 import 按需加载分享引擎，保持首屏零体积膨胀。
+ */
+async function openShareCard(
+  initialTemplate: ShareCardTemplate,
+  overrides?: Partial<Pick<ShareCardPayload, "quoteText" | "quoteCategory" | "quoteDate" | "quoteScene" | "emotion">>,
+): Promise<void> {
+  const bubbleQuote = (speechText.textContent || "").trim() || "别烦我，有话快说。";
+  const siteUrl =
+    typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null"
+      ? `${window.location.origin}${window.location.pathname}`
+      : "https://xiangqian.jjboy.de5.net/";
+
+  const payload: ShareCardPayload = {
+    quoteText: overrides?.quoteText ?? bubbleQuote,
+    quoteCategory: overrides?.quoteCategory ?? (currentBubbleMeta ? "舞台名场面" : "向前金句"),
+    quoteDate: overrides?.quoteDate,
+    quoteScene: overrides?.quoteScene ?? currentBubbleMeta ?? undefined,
+    rejectedMessage: persisted.lastRejectedMsg || "前姨在干嘛呢？",
+    blockNote: (blockEggNote.textContent || "").trim() || undefined,
+    emotion: overrides?.emotion ?? stageManager.currentEmotion,
+    mood: persisted.mood,
+    blockRisk: persisted.blockRisk,
+    stats: {
+      ...persisted.stats,
+      blockCount: Math.max(persisted.stats.blockCount, persisted.profile.blockedCount),
+      milkTeaCount: Math.max(persisted.stats.milkTeaCount, persisted.profile.milkteaCount),
+      quoteCount: Math.max(persisted.stats.quoteCount, persisted.profile.unlockedQuoteIds.length),
+    },
+    siteUrl,
+  };
+
+  try {
+    const mod = await import("./share/shareModal");
+    closeLoadedShareModal = mod.closeShareCardModal;
+    await mod.openShareCardModal({
+      initialTemplate,
+      payload,
+      captureAvatarFrame: () => stageManager.captureFrame(),
+      notify: showToast,
+    });
+  } catch {
+    showToast("分享卡片模块加载失败，请稍后重试。");
+  }
 }
 
 // ---------- Body Hit Zones ----------
@@ -1425,9 +1484,11 @@ function handleAction(action: string): void {
   }
 
   if (action === "fortune") {
+    persisted.stats.fortuneCount += 1;
     const picked = pickNonRepeating(persona.actionReactions.fortune, "act:fortune", pickTracker);
     performReaction(picked, { fx: "coin", logPrefix: "你对着财神墙撒了一波金币雨", reactionCue: "fortune" });
   } else if (action === "milktea") {
+    persisted.stats.milkTeaCount += 1;
     persisted.profile.milkteaCount += 1;
     syncProfileUI();
     saveState(persisted);
@@ -1456,6 +1517,7 @@ function handleUnblock(): void {
   const picked = pickNonRepeating(persona.actionReactions.unblock, "act:unblock", pickTracker);
   persisted.blockRisk = 20;
   persisted.mood = clamp(persisted.mood + picked.moodDelta, 0, 100);
+  persisted.stats.milkTeaCount += 1;
   persisted.profile.milkteaCount += 1;
   syncMeters();
   syncProfileUI();
@@ -2149,6 +2211,9 @@ function renderCodexGrid(): void {
   const blocked = persisted.blockRisk >= 100;
   const busy = isInteractionBusy();
   for (const q of filtered) {
+    const wrap = document.createElement("div");
+    wrap.className = "quote-card-wrap";
+
     const isUnlocked = unlockedSet.has(q.id);
     const card = document.createElement("button");
     card.type = "button";
@@ -2183,7 +2248,28 @@ function renderCodexGrid(): void {
       }
       performQuote(q);
     });
-    codexGrid.appendChild(card);
+
+    const shareBtn = document.createElement("button");
+    shareBtn.type = "button";
+    shareBtn.className = "quote-share-btn";
+    shareBtn.title = "生成金句海报";
+    shareBtn.setAttribute("aria-label", `为「${q.text}」生成分享卡片`);
+    shareBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-share"></use></svg>`;
+    shareBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      closeCodexModal();
+      void openShareCard("quote", {
+        quoteText: q.text,
+        quoteCategory: q.category,
+        quoteDate: q.date,
+        quoteScene: q.scene,
+        emotion: q.emotion,
+      });
+    });
+
+    wrap.appendChild(card);
+    wrap.appendChild(shareBtn);
+    codexGrid.appendChild(wrap);
   }
 }
 
@@ -2251,6 +2337,15 @@ function bindEvents(): void {
   });
 
   btnUnblock.addEventListener("click", handleUnblock);
+  btnShareBlock?.addEventListener("click", () => {
+    void openShareCard("block", { emotion: "annoyed" });
+  });
+  const onOpenGlobalShare = () => {
+    const defaultTemplate: ShareCardTemplate = persisted.blockRisk >= 100 ? "block" : "quote";
+    void openShareCard(defaultTemplate);
+  };
+  btnShareDesktop?.addEventListener("click", onOpenGlobalShare);
+  btnShareMobile?.addEventListener("click", onOpenGlobalShare);
   btnCallHangup.addEventListener("click", () => {
     endCallMode({ playHangupLine: true });
   });
@@ -2357,8 +2452,11 @@ function bindEvents(): void {
     syncMeters();
     setEmotion("idle");
     updateSpeechBubble("又重新开始了。你就是太闲。", null);
-    appendMessage({ role: "system", content: "状态与对话已重置" });
-    appendMessage({ role: "assistant", content: "又重新开始了。你就是太闲。", emotion: "idle" });
+    appendMessage({ role: "system", content: "状态与对话已重置" }, { countInteraction: false });
+    appendMessage(
+      { role: "assistant", content: "又重新开始了。你就是太闲。", emotion: "idle" },
+      { countInteraction: false },
+    );
     saveState(persisted);
     resetUndo.arm(snapshot, () => {
       if (resetBarMode === "undo") {
@@ -2446,7 +2544,8 @@ function bindEvents(): void {
 
   window.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
-      if (!profileModal.classList.contains("hidden")) closeProfileModal();
+      if (shareModalEl && !shareModalEl.classList.contains("hidden")) closeLoadedShareModal?.();
+      else if (!profileModal.classList.contains("hidden")) closeProfileModal();
       else if (!codexModal.classList.contains("hidden")) closeCodexModal();
       else if (!voicePopover.classList.contains("hidden")) toggleVoicePopover(false, true);
       else if (resetBarMode === "confirm") hideResetBar();
@@ -2522,12 +2621,15 @@ function init(): void {
       role: "system",
       content: "点她帽子/脸/衣服/小白鞋都能互动，喊前姨小心被拉黑",
     });
-    appendMessage({
-      role: "assistant",
-      content: initialGreeting,
-      emotion: initialEmotion,
-      meta: initialMeta,
-    });
+    appendMessage(
+      {
+        role: "assistant",
+        content: initialGreeting,
+        emotion: initialEmotion,
+        meta: initialMeta,
+      },
+      { countInteraction: false },
+    );
     updateSpeechBubble(initialGreeting, initialMeta);
     if (!activeSeasonalPack) {
       setEmotion(initialEmotion);
@@ -2537,12 +2639,15 @@ function init(): void {
     if (loadResult.isCrossPeriodRevisit && persisted.blockRisk < 100) {
       const nowInfo = getBeijingDateInfo();
       const greeting = pickTimeGreeting(nowInfo.period);
-      appendMessage({
-        role: "assistant",
-        content: greeting.text,
-        emotion: greeting.emotion,
-        meta: `北京时间 · ${nowInfo.periodLabel}`,
-      });
+      appendMessage(
+        {
+          role: "assistant",
+          content: greeting.text,
+          emotion: greeting.emotion,
+          meta: `北京时间 · ${nowInfo.periodLabel}`,
+        },
+        { countInteraction: false },
+      );
       updateSpeechBubble(greeting.text, `北京时间 · ${nowInfo.periodLabel}`);
       setEmotion(greeting.emotion, 4800);
     } else {
