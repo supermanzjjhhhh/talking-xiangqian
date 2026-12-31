@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AudioEngine, VOICE_PRESETS } from "../../src/audio";
+import {
+  normalizeForAudioKey,
+  normalizeForFuzzyKey,
+  resolveStaticClipUrls,
+  voiceManifest,
+} from "../../src/voiceMatch";
+import { flushMicrotasks, installJsdomPolyfills } from "./helpers";
+
+function createFakeAudioBuffer(duration = 0.5, sampleRate = 22050): AudioBuffer {
+  const length = Math.max(1, Math.round(duration * sampleRate));
+  const data = new Float32Array(length);
+  return {
+    duration,
+    length,
+    numberOfChannels: 1,
+    sampleRate,
+    getChannelData: () => data,
+    copyFromChannel: vi.fn(),
+    copyToChannel: vi.fn(),
+  } as unknown as AudioBuffer;
+}
+
+function createFakeAudioContext() {
+  const sources: Array<{
+    buffer: AudioBuffer | null;
+    playbackRate: { value: number };
+    connect: ReturnType<typeof vi.fn>;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    onended: (() => void) | null;
+  }> = [];
+
+  const ctx = {
+    state: "running" as AudioContextState,
+    currentTime: 0,
+    sampleRate: 22050,
+    destination: {},
+    resume: vi.fn(async () => {
+      ctx.state = "running";
+    }),
+    createBuffer: vi.fn((channels: number, length: number, sampleRate: number) => {
+      const data = new Float32Array(length);
+      return {
+        duration: length / sampleRate,
+        length,
+        numberOfChannels: channels,
+        sampleRate,
+        getChannelData: () => data,
+      } as unknown as AudioBuffer;
+    }),
+    createBufferSource: vi.fn(() => {
+      const src = {
+        buffer: null as AudioBuffer | null,
+        playbackRate: { value: 1 },
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        onended: null as (() => void) | null,
+      };
+      sources.push(src);
+      return src;
+    }),
+    createAnalyser: vi.fn(() => ({
+      fftSize: 256,
+      frequencyBinCount: 128,
+      connect: vi.fn(),
+      getByteFrequencyData: vi.fn((arr: Uint8Array) => arr.fill(32)),
+    })),
+    createGain: vi.fn(() => ({
+      gain: { value: 1 },
+      connect: vi.fn(),
+    })),
+    decodeAudioData: vi.fn(async () => createFakeAudioBuffer(0.6, 22050)),
+  };
+
+  return { ctx, sources };
+}
+
+describe("voiceMatch static clip resolution", () => {
+  it("normalizes WeChat tags, quotes, and punctuation", () => {
+    expect(normalizeForAudioKey('[捂脸] “别烦我，  等下我又拉黑。”')).toBe("别烦我， 等下我又拉黑。");
+    expect(normalizeForFuzzyKey("别烦我，等下我又拉黑！")).toBe("别烦我等下我又拉黑");
+  });
+
+  it("matches exact, fuzzy, and multi-sentence pre-cloned clips from voice_manifest.json", () => {
+    const entries = Object.entries(voiceManifest.clips);
+    expect(entries.length).toBeGreaterThan(2);
+
+    const [exactText, exactUrl] = entries[0];
+    expect(resolveStaticClipUrls(exactText)).toEqual([exactUrl]);
+
+    // Fuzzy match ignoring punctuation and WeChat tags
+    const fuzzyInput = `[破涕为笑] ${exactText.replace(/[。，！？]/g, "")}！`;
+    expect(resolveStaticClipUrls(fuzzyInput)).toEqual([exactUrl]);
+
+    // Composite 2-sentence match
+    const [secondText, secondUrl] = entries[1];
+    const combined = `${exactText.replace(/[。！？]+$/, "")}。${secondText.replace(/[。！？]+$/, "")}。`;
+    expect(resolveStaticClipUrls(combined)).toEqual([exactUrl, secondUrl]);
+
+    // Unmatched or empty returns null
+    expect(resolveStaticClipUrls("")).toBeNull();
+    expect(resolveStaticClipUrls("这是一句绝对不在预蒸馏列表里的随机新句子")).toBeNull();
+  });
+});
+
+describe("AudioEngine preferences, mute, pre-cloned clip fetch, and fallbacks", () => {
+  beforeEach(() => {
+    installJsdomPolyfills();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("validates preferred voice presets and falls back to auto for unknown IDs", () => {
+    const engine = new AudioEngine();
+    expect(engine.getPreferredVoice()).toBe("auto");
+    expect(engine.getVoicePresets()).toEqual(VOICE_PRESETS);
+
+    engine.setPreferredVoice("neural:zh-CN-XiaoxiaoNeural");
+    expect(engine.getPreferredVoice()).toBe("neural:zh-CN-XiaoxiaoNeural");
+
+    engine.setPreferredVoice("invalid-voice-id");
+    expect(engine.getPreferredVoice()).toBe("auto");
+  });
+
+  it("runs visual-only lip-sync pulse without network fetch when muted", () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    engine.setMuted(true);
+    expect(engine.isMuted()).toBe(true);
+
+    const onStart = vi.fn();
+    const onMouthPulse = vi.fn();
+    const onEnd = vi.fn();
+
+    engine.speak("别烦我，等下我又拉黑。", { onStart, onMouthPulse, onEnd });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onStart).toHaveBeenCalledOnce();
+    expect(onMouthPulse).toHaveBeenCalledWith(true, 0.65);
+
+    vi.advanceTimersByTime(3000);
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(onMouthPulse).toHaveBeenLastCalledWith(false, 0);
+  });
+
+  it("fetches pre-cloned static clip in auto mode and caches decoded AudioBuffer", async () => {
+    const { ctx, sources } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(async () => new Response(payload, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [quoteText, quoteUrl] = Object.entries(voiceManifest.clips)[0];
+    const engine = new AudioEngine();
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+
+    engine.speak(quoteText, { onStart, onEnd });
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      quoteUrl,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // Finish playback
+    const speechSource = sources[sources.length - 1];
+    speechSource.onended?.();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+
+    // Speaking the same quote again reuses the cached AudioBuffer without re-fetching
+    engine.speak(quoteText, { onStart, onEnd });
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledTimes(2));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls /api/tts with selected neural voice when text is not in static manifest or preset is neural", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(async () => new Response(payload, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    engine.setPreferredVoice("neural:zh-TW-HsiaoYuNeural");
+
+    const [quoteText] = Object.entries(voiceManifest.clips)[0];
+    engine.speak(quoteText, {}, { emotion: "laugh" });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/tts");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: quoteText,
+      emotion: "laugh",
+      voice: "zh-TW-HsiaoYuNeural",
+    });
+  });
+
+  it("fetches and merges multiple static clips for composite pre-cloned sentences", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(async () => new Response(payload, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [firstText, firstUrl] = Object.entries(voiceManifest.clips)[0];
+    const [secondText, secondUrl] = Object.entries(voiceManifest.clips)[1];
+    const combined = `${firstText.replace(/[。！？]+$/, "")}。${secondText.replace(/[。！？]+$/, "")}。`;
+
+    const engine = new AudioEngine();
+    const onStart = vi.fn();
+    engine.speak(combined, { onStart });
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledOnce());
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, firstUrl, expect.any(Object));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, secondUrl, expect.any(Object));
+    await flushMicrotasks();
+  });
+
+  it("falls back to browser speechSynthesis and scores Chinese voices properly", async () => {
+    const voices = [
+      { name: "English Voice", lang: "en-US" },
+      { name: "Microsoft Yunxi Online", lang: "zh-CN" },
+      { name: "Microsoft Xiaoxiao Online (Natural)", lang: "zh-CN" },
+    ] as unknown as SpeechSynthesisVoice[];
+
+    const speakMock = vi.fn();
+    const cancelMock = vi.fn();
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: {
+        getVoices: () => voices,
+        speak: speakMock,
+        cancel: cancelMock,
+      },
+    });
+    vi.stubGlobal(
+      "SpeechSynthesisUtterance",
+      class {
+        text: string;
+        lang = "";
+        rate = 1;
+        pitch = 1;
+        voice: SpeechSynthesisVoice | null = null;
+        constructor(text: string) {
+          this.text = text;
+        }
+      },
+    );
+
+    const engine = new AudioEngine();
+    expect(engine.pickBestVoice()?.name).toBe("Microsoft Xiaoxiao Online (Natural)");
+
+    engine.setPreferredVoice("browser");
+    const onStart = vi.fn();
+    engine.speak("测试浏览器兜底语音", { onStart });
+
+    expect(onStart).toHaveBeenCalledOnce();
+    expect(speakMock).toHaveBeenCalledOnce();
+  });
+});
