@@ -252,11 +252,17 @@ async function handleChat(
     );
   }
 
+  const promptContext = {
+    timeContext: input.timeContext,
+    userProfileSummary: input.userProfileSummary,
+  };
+
   const messages = buildChatMessages(
     input.message,
     input.history,
     input.mood,
     input.blockRisk,
+    promptContext,
   );
 
   let lastError: string | null = null;
@@ -269,7 +275,13 @@ async function handleChat(
     const promptMode = env.CHAT_CUSTOM_PROMPT_MODE?.trim().toLowerCase();
     const customMessages =
       promptMode === "sft"
-        ? buildCustomSftMessages(input.message, input.history, input.mood, input.blockRisk)
+        ? buildCustomSftMessages(
+            input.message,
+            input.history,
+            input.mood,
+            input.blockRisk,
+            promptContext,
+          )
         : messages;
     const customStart = Date.now();
     const controller = new AbortController();

@@ -78,6 +78,41 @@ export interface ReactionItem {
   moodDelta: number;
 }
 
+export type BeijingPeriod =
+  | "early_morning"
+  | "trading"
+  | "lunch"
+  | "after_hours"
+  | "late_night";
+
+export interface TimeContext {
+  beijingPeriod: BeijingPeriod;
+  isWeekend: boolean;
+}
+
+export interface UserProfileSummary {
+  streakDays: number;
+  blockedCount: number;
+  milkteaCount: number;
+  unlockedQuotesCount: number;
+}
+
+export interface UserProfile {
+  firstVisitAt: number;
+  lastVisitDate: string;
+  lastVisitPeriod: BeijingPeriod;
+  streakDays: number;
+  totalVisitDays: number;
+  blockedCount: number;
+  milkteaCount: number;
+  unlockedQuoteIds: string[];
+}
+
+export interface TimeGreetingItem {
+  text: string;
+  emotion: Emotion;
+}
+
 export interface PersonaPack {
   name: string;
   subtitle: string;
@@ -97,6 +132,8 @@ export interface PersonaPack {
   quickCallPool: ReactionItem[];
   quickCallHangupPool: ReactionItem[];
   quickCallPrompts: string[];
+  timeGreetings: Record<BeijingPeriod, TimeGreetingItem[]>;
+  timeIdleChatter: Record<BeijingPeriod, TimeGreetingItem[]>;
 }
 
 export interface PersonaClientPack {
@@ -115,6 +152,8 @@ export interface PersonaClientPack {
   quickCallPool: ReactionItem[];
   quickCallHangupPool: ReactionItem[];
   quickCallPrompts: string[];
+  timeGreetings: Record<BeijingPeriod, TimeGreetingItem[]>;
+  timeIdleChatter: Record<BeijingPeriod, TimeGreetingItem[]>;
 }
 
 export interface ChatTurn {
@@ -127,6 +166,8 @@ export interface ChatApiRequest {
   history?: ChatTurn[];
   mood?: number;
   blockRisk?: number;
+  timeContext?: TimeContext;
+  userProfileSummary?: UserProfileSummary;
 }
 
 export interface ChatApiResponse {
