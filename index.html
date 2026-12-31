@@ -19,6 +19,54 @@
     />
   </head>
   <body>
+    <!-- Shared Inline SVG Symbol Sprite -->
+    <svg class="svg-sprite" aria-hidden="true" focusable="false">
+      <symbol id="icon-fortune" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9.5" fill="currentColor" opacity="0.2" />
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <rect x="9" y="9" width="6" height="6" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8" />
+      </symbol>
+      <symbol id="icon-milktea" viewBox="0 0 24 24">
+        <path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M5.5 9h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        <circle cx="10.5" cy="17.2" r="1" fill="currentColor" />
+        <circle cx="13.5" cy="17.2" r="1" fill="currentColor" />
+        <circle cx="12" cy="14.8" r="1" fill="currentColor" />
+      </symbol>
+      <symbol id="icon-quote" viewBox="0 0 24 24">
+        <path d="M5 7h14v10H9l-4 3V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M9 11h6M9 14h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-qianyi" viewBox="0 0 24 24">
+        <path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M12 9v5M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-tom" viewBox="0 0 24 24">
+        <rect x="9" y="4" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M6 11a6 6 0 0 0 12 0M12 17v3M9 20h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-codex" viewBox="0 0 24 24">
+        <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v17H7.5A2.5 2.5 0 0 0 5 22V5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M5 18.5A2.5 2.5 0 0 1 7.5 16H19" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M9.5 8h6M9.5 11.5h4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-sound-on" viewBox="0 0 24 24">
+        <path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M17.5 8.5a5 5 0 0 1 0 7M19.8 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-sound-off" viewBox="0 0 24 24">
+        <path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-voice" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.5" />
+      </symbol>
+      <symbol id="icon-drawer" viewBox="0 0 24 24">
+        <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+      </symbol>
+    </svg>
+
     <div id="app" class="app-shell">
       <!-- Left Desktop Control Panel -->
       <aside class="side-panel" aria-label="状态与互动面板">
@@ -63,27 +111,27 @@
           </div>
           <div class="action-grid" id="action-grid-desktop">
             <button type="button" class="action-btn act-fortune" data-action="fortune">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="currentColor" opacity="0.2"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="9" y="9" width="6" height="6" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-fortune"></use></svg>
               <span>发大财</span>
             </button>
             <button type="button" class="action-btn act-milktea" data-action="milktea">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.5 9h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10.5" cy="17.2" r="1" fill="currentColor"/><circle cx="13.5" cy="17.2" r="1" fill="currentColor"/><circle cx="12" cy="14.8" r="1" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-milktea"></use></svg>
               <span>送奶茶</span>
             </button>
             <button type="button" class="action-btn act-quote" data-action="quote">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14v10H9l-4 3V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 11h6M9 14h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-quote"></use></svg>
               <span>名场面</span>
             </button>
             <button type="button" class="action-btn act-qianyi" data-action="qianyi">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9v5M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-qianyi"></use></svg>
               <span>叫前姨</span>
             </button>
             <button type="button" class="action-btn act-tom" data-action="tom" aria-pressed="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3M9 20h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tom"></use></svg>
               <span>复读机</span>
             </button>
             <button type="button" class="action-btn act-codex" data-action="codex">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v17H7.5A2.5 2.5 0 0 0 5 22V5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5 18.5A2.5 2.5 0 0 1 7.5 16H19" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 8h6M9.5 11.5h4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-codex"></use></svg>
               <span>图鉴</span>
             </button>
           </div>
@@ -92,17 +140,18 @@
 
         <section class="utility-row" aria-label="音频与记录控制">
           <button type="button" class="util-btn" id="btn-mute-desktop" aria-label="静音开关" title="静音开关">
-            <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17.5 8.5a5 5 0 0 1 0 7M19.8 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-on"></use></svg>
+            <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-off"></use></svg>
             <span id="mute-label-desktop">有声</span>
           </button>
           <button type="button" class="util-btn" id="btn-voice-desktop" aria-label="选择语音音色" title="语音音色">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-voice"></use></svg>
             <span>音色</span>
           </button>
-          <button type="button" class="util-btn" id="btn-drawer-desktop" aria-label="展开或收起聊天记录" title="聊天记录">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <button type="button" class="util-btn" id="btn-drawer-desktop" aria-label="展开或收起聊天记录" aria-controls="chat-panel" aria-expanded="true" aria-pressed="true" title="聊天记录">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-drawer"></use></svg>
             <span>记录</span>
+            <span class="drawer-badge hidden" id="drawer-count-desktop" aria-hidden="true">0</span>
           </button>
         </section>
       </aside>
@@ -122,29 +171,33 @@
 
             <!-- Mobile-only compact frosted Top HUD -->
             <div class="hud-mobile" aria-label="角色状态栏">
-              <div class="hud-pill-info">
-                <span class="hud-name">向前</span>
-                <span class="hud-mood" id="mood-display-mobile">😊 65</span>
-                <div class="hud-risk-wrap">
-                  <span class="hud-risk-label">拉黑</span>
-                  <div class="hud-risk-track">
-                    <div class="hud-risk-fill risk-fill" id="risk-fill-mobile" style="width: 15%"></div>
+              <div class="hud-top-row">
+                <div class="hud-pill-info">
+                  <span class="hud-name">向前</span>
+                  <span class="hud-mood" id="mood-display-mobile">😊 65</span>
+                  <div class="hud-risk-wrap">
+                    <span class="hud-risk-label">拉黑</span>
+                    <div class="hud-risk-track">
+                      <div class="hud-risk-fill risk-fill" id="risk-fill-mobile" style="width: 15%"></div>
+                    </div>
+                    <span class="hud-risk-num risk-text" id="risk-display-mobile">15%</span>
                   </div>
-                  <span class="hud-risk-num risk-text" id="risk-display-mobile">15%</span>
+                </div>
+                <div class="hud-actions">
+                  <button type="button" class="hud-icon-btn" id="btn-mute-mobile" aria-label="静音开关">
+                    <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-on"></use></svg>
+                    <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-off"></use></svg>
+                  </button>
+                  <button type="button" class="hud-icon-btn" id="btn-voice-mobile" aria-label="选择音色">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-voice"></use></svg>
+                  </button>
+                  <button type="button" class="hud-icon-btn" id="btn-drawer-mobile" aria-label="聊天记录" aria-controls="chat-panel" aria-expanded="false" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-drawer"></use></svg>
+                    <span class="drawer-badge hidden" id="drawer-count-mobile" aria-hidden="true">0</span>
+                  </button>
                 </div>
               </div>
-              <div class="hud-actions">
-                <button type="button" class="hud-icon-btn" id="btn-mute-mobile" aria-label="静音开关">
-                  <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                  <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                </button>
-                <button type="button" class="hud-icon-btn" id="btn-voice-mobile" aria-label="选择音色">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-                </button>
-                <button type="button" class="hud-icon-btn" id="btn-drawer-mobile" aria-label="聊天记录">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-                </button>
-              </div>
+              <p class="hud-risk-hint" id="risk-hint-mobile">还在安全区，别乱喊前姨。</p>
             </div>
 
             <!-- Floating Speech Bubble tucked cleanly above her bucket hat -->
@@ -235,27 +288,27 @@
         <section class="composer-dock" aria-label="发送消息与语音互动">
           <div class="action-strip-mobile" id="action-strip-mobile">
             <button type="button" class="pill-act act-fortune" data-action="fortune">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="9" y="9" width="6" height="6" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-fortune"></use></svg>
               <span>发大财</span>
             </button>
             <button type="button" class="pill-act act-milktea" data-action="milktea">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l2 4M7 9h10l-1.4 10.5A2 2 0 0 1 13.6 21h-3.2a2 2 0 0 1-2-1.5L7 9z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M5.5 9h13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-milktea"></use></svg>
               <span>送奶茶</span>
             </button>
             <button type="button" class="pill-act act-quote" data-action="quote">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14v10H9l-4 3V7z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-quote"></use></svg>
               <span>名场面</span>
             </button>
             <button type="button" class="pill-act act-qianyi" data-action="qianyi">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 9v5M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-qianyi"></use></svg>
               <span>叫前姨</span>
             </button>
             <button type="button" class="pill-act act-tom" data-action="tom" aria-pressed="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tom"></use></svg>
               <span>复读机</span>
             </button>
             <button type="button" class="pill-act act-codex" data-action="codex">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v17H7.5A2.5 2.5 0 0 0 5 22V5.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-codex"></use></svg>
               <span>图鉴</span>
             </button>
           </div>
