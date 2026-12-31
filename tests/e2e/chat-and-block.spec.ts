@@ -129,25 +129,85 @@ test.describe("P0: Core chat & Blocked / Rejected Easter egg loop", () => {
     await expect(blockOverlay).toBeVisible();
     await expect(page.locator("#block-pill-text")).toHaveText("消息已发出，但被对方拒收了。");
 
-    // Sending a message while blocked marks it rejected locally without hitting /api/chat
-    await page.locator("#chat-input").fill("别拉黑我呀");
-    await page.locator("#btn-send").click();
-    await expect(page.locator("#block-last-msg")).toHaveText("别拉黑我呀");
-    await expect(page.locator("#chat-list .wx-excl")).toBeVisible();
+    // Non-recovery controls are locked in place while 送奶茶 is highlighted for recovery
+    for (const action of ["fortune", "quote", "qianyi", "tom", "codex"]) {
+      const btn = page.locator(`#action-grid-desktop [data-action="${action}"]`);
+      await expect(btn).toBeDisabled();
+      await expect(btn).toHaveAttribute("aria-disabled", "true");
+    }
+    const milkteaBtn = page.locator('#action-grid-desktop [data-action="milktea"]');
+    await expect(milkteaBtn).toBeEnabled();
+    await expect(milkteaBtn).toHaveClass(/is-recovery/);
+
+    await expect(page.locator("#starter-row .starter-chip").first()).toBeDisabled();
+    await expect(page.locator("#chat-input")).toBeDisabled();
+    await expect(page.locator("#chat-input")).toHaveAttribute("placeholder", /已拉黑/);
+    await expect(page.locator("#btn-send")).toBeDisabled();
+    await expect(page.locator("#btn-mic")).toBeDisabled();
     expect(chatCalledWhileBlocked).toBe(false);
 
-    // Click "递杯20块奶茶认错 / 求放出来" to unblock and restore interaction
-    await page.locator("#btn-unblock").click();
+    // Utility controls (mute, voice, drawer) remain usable while blocked
+    await expect(page.locator("#btn-mute-desktop")).toBeEnabled();
+    await expect(page.locator("#btn-voice-desktop")).toBeEnabled();
+    await expect(page.locator("#btn-drawer-desktop")).toBeEnabled();
+
+    // Click 送奶茶 while blocked -> routes directly to handleUnblock and restores interaction
+    await milkteaBtn.click();
     await expect(blockOverlay).toBeHidden();
     await expect(page.locator("#stage")).not.toHaveClass(/is-blocked/);
     await expect(page.locator("#risk-bar-role")).toHaveAttribute("aria-valuenow", "20");
     await expect(page.locator("#risk-display-desktop")).toHaveText("20%");
     await expect(page.locator("#fx-layer .fx-milktea").first()).toBeVisible();
+    await expect(milkteaBtn).not.toHaveClass(/is-recovery/);
+    await expect(page.locator("#chat-input")).toBeEnabled();
+    await expect(page.locator("#btn-send")).toBeEnabled();
+    await expect(page.locator("#btn-mic")).toBeEnabled();
 
     // Interaction is restored
     const bubbleAfterUnblock = await page.locator("#speech-text").textContent();
     await page.locator('#action-grid-desktop [data-action="quote"]').click();
     await expect(page.locator("#speech-text")).not.toHaveText(bubbleAfterUnblock ?? "");
+
+    errors.assertNoErrors();
+  });
+
+  test("locks mobile non-recovery controls while keeping HUD utilities and 送奶茶 recovery clickable", async ({
+    page,
+  }) => {
+    const errors = attachErrorCollectors(page);
+    await mockSilentTts(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-mobile").click();
+
+    const qianyiBtn = page.locator('#action-strip-mobile [data-action="qianyi"]');
+    for (let i = 0; i < 8; i++) {
+      const risk = Number(await page.locator("#risk-bar-role").getAttribute("aria-valuenow"));
+      if (risk >= 100) break;
+      await qianyiBtn.click();
+    }
+
+    await expect(page.locator("#block-overlay")).toBeVisible();
+    for (const action of ["fortune", "quote", "qianyi", "tom", "codex"]) {
+      await expect(page.locator(`#action-strip-mobile [data-action="${action}"]`)).toBeDisabled();
+    }
+
+    // Mobile HUD utilities (drawer, voice, mute) remain clickable above #block-overlay
+    await page.locator("#btn-drawer-mobile").click();
+    await expect(page.locator("#app")).toHaveClass(/mobile-drawer-open/);
+    await page.locator("#btn-close-drawer").click();
+    await expect(page.locator("#app")).not.toHaveClass(/mobile-drawer-open/);
+
+    // Mobile 送奶茶 button is highlighted and unblocks on click
+    const mobileMilktea = page.locator('#action-strip-mobile [data-action="milktea"]');
+    await expect(mobileMilktea).toBeEnabled();
+    await expect(mobileMilktea).toHaveClass(/is-recovery/);
+    await mobileMilktea.click();
+
+    await expect(page.locator("#block-overlay")).toBeHidden();
+    await expect(page.locator("#risk-display-mobile")).toHaveText("20%");
+    await expect(mobileMilktea).not.toHaveClass(/is-recovery/);
+    await expect(qianyiBtn).toBeEnabled();
 
     errors.assertNoErrors();
   });

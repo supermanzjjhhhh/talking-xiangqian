@@ -169,6 +169,8 @@ const blockLastMsg = document.getElementById("block-last-msg") as HTMLSpanElemen
 const blockEggNote = document.getElementById("block-egg-note") as HTMLParagraphElement;
 const btnUnblock = document.getElementById("btn-unblock") as HTMLButtonElement;
 
+const actionGridDesktop = document.getElementById("action-grid-desktop") as HTMLDivElement;
+const actionStripMobile = document.getElementById("action-strip-mobile") as HTMLDivElement;
 const starterRow = document.getElementById("starter-row") as HTMLDivElement;
 const chatForm = document.getElementById("chat-form") as HTMLFormElement;
 const chatInput = document.getElementById("chat-input") as HTMLInputElement;
@@ -176,6 +178,10 @@ const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
 const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
 const micBars = document.getElementById("mic-bars") as HTMLSpanElement;
 const micBarEls = Array.from(micBars.querySelectorAll("i"));
+
+const DEFAULT_CHAT_PLACEHOLDER =
+  chatInput.placeholder || "跟向前说点啥，或者点左边麦说话…";
+const BLOCKED_CHAT_PLACEHOLDER = "已拉黑，先递杯20块奶茶求放出来…";
 
 const chatList = document.getElementById("chat-list") as HTMLDivElement;
 const chatCountLabel = document.getElementById("chat-count-label") as HTMLParagraphElement;
@@ -306,6 +312,71 @@ function speakWithLipSync(text: string, baseEmotion: Emotion): void {
   );
 }
 
+function cancelActiveMicRecording(): void {
+  if (activeMicSession) {
+    const session = activeMicSession;
+    activeMicSession = null;
+    try {
+      session.cancel();
+    } catch {
+      // Ignore errors while aborting an active recording session
+    }
+  }
+  if (isRecording) {
+    isRecording = false;
+    btnMic.classList.remove("is-recording");
+    micBars.classList.add("hidden");
+    updateMicBars(0);
+  }
+}
+
+function setControlDisabled(
+  el: HTMLButtonElement | HTMLInputElement,
+  disabled: boolean,
+  ariaDisabled = disabled,
+): void {
+  el.disabled = disabled;
+  if (ariaDisabled) {
+    el.setAttribute("aria-disabled", "true");
+  } else {
+    el.removeAttribute("aria-disabled");
+  }
+}
+
+function syncBlockedControls(blocked: boolean): void {
+  const actionContainers = [actionGridDesktop, actionStripMobile].filter(Boolean);
+  for (const container of actionContainers) {
+    container.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((btn) => {
+      if (btn.dataset.action === "milktea") {
+        setControlDisabled(btn, false);
+        btn.classList.toggle("is-recovery", blocked);
+      } else {
+        setControlDisabled(btn, blocked);
+      }
+    });
+  }
+
+  starterRow.querySelectorAll<HTMLButtonElement>(".starter-chip").forEach((chip) => {
+    setControlDisabled(chip, blocked);
+  });
+
+  if (blocked) {
+    cancelActiveMicRecording();
+    closeCodexModal();
+    isBusy = false;
+    if (speechTyping.firstElementChild) {
+      speechTyping.firstElementChild.textContent = "向前正在输入";
+    }
+    setTypingBubble(false);
+  }
+
+  chatForm.classList.toggle("is-blocked", blocked);
+  setControlDisabled(chatInput, blocked);
+  chatInput.placeholder = blocked ? BLOCKED_CHAT_PLACEHOLDER : DEFAULT_CHAT_PLACEHOLDER;
+  setControlDisabled(btnMic, blocked);
+  setControlDisabled(btnSend, blocked || isBusy, blocked);
+}
+
 function syncMeters(): void {
   const blocked = persisted.blockRisk >= 100;
   const emoji = moodEmoji(persisted.mood, blocked);
@@ -343,6 +414,8 @@ function syncMeters(): void {
   } else {
     blockOverlay.classList.add("hidden");
   }
+
+  syncBlockedControls(blocked);
 }
 
 function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
@@ -527,6 +600,13 @@ function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): voi
 
 // ---------- Core Actions ----------
 function handleAction(action: string): void {
+  if (persisted.blockRisk >= 100) {
+    if (action === "milktea") {
+      handleUnblock();
+    }
+    return;
+  }
+
   if (action === "codex") {
     openCodexModal();
     return;
@@ -541,12 +621,6 @@ function handleAction(action: string): void {
         ? "复读机模式已开启！点左下角麦克风说话听她变声学舌。"
         : "已切回正常 AI 语音聊天模式。",
     );
-    return;
-  }
-
-  if (persisted.blockRisk >= 100) {
-    audio.playBlockAlarm();
-    showToast("已拉黑，先点「求放出来」递杯奶茶。");
     return;
   }
 
@@ -606,21 +680,10 @@ function findStarterKey(message: string): string | null {
 // ---------- Chat API ----------
 async function sendChatMessage(rawText: string, viaVoice = false): Promise<void> {
   const message = rawText.trim();
-  if (!message || isBusy) return;
+  if (!message || isBusy || persisted.blockRisk >= 100) return;
 
   // Unlock audio synchronously inside the user gesture before any await/delay
   audio.unlock();
-
-  if (persisted.blockRisk >= 100) {
-    persisted.lastRejectedMsg = message;
-    blockLastMsg.textContent = message;
-    appendMessage({ role: "user", content: message, rejected: true, viaVoice });
-    appendMessage({ role: "system", content: "消息已发出，但被对方拒收了。" });
-    audio.playBlockAlarm();
-    saveState(persisted);
-    chatInput.value = "";
-    return;
-  }
 
   chatInput.value = "";
   persisted.lastRejectedMsg = message;
@@ -660,7 +723,7 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
         }
       } finally {
         isBusy = false;
-        btnSend.disabled = false;
+        btnSend.disabled = persisted.blockRisk >= 100;
       }
       return;
     }
@@ -731,7 +794,7 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
     showToast(`发送失败：${errText}`);
   } finally {
     isBusy = false;
-    btnSend.disabled = false;
+    btnSend.disabled = persisted.blockRisk >= 100;
   }
 }
 
@@ -745,6 +808,10 @@ function updateMicBars(level: number): void {
 }
 
 async function toggleMicRecording(): Promise<void> {
+  if (persisted.blockRisk >= 100) {
+    cancelActiveMicRecording();
+    return;
+  }
   if (isBusy) return;
 
   if (isRecording && activeMicSession) {
@@ -759,6 +826,7 @@ async function toggleMicRecording(): Promise<void> {
 
     try {
       const { wavBlob, audioBuffer } = await session.stop();
+      if (persisted.blockRisk >= 100) return;
       if (persisted.tomMode && audioBuffer) {
         await runTalkingTomPlayback(audioBuffer);
       } else {
@@ -778,6 +846,14 @@ async function toggleMicRecording(): Promise<void> {
     audio.playMicCue(true);
 
     const session = await audio.startRecording(updateMicBars);
+    if (persisted.blockRisk >= 100) {
+      try {
+        session.cancel();
+      } catch {
+        // Ignore cancel error if blocked while acquiring mic
+      }
+      return;
+    }
     activeMicSession = session;
     isRecording = true;
     btnMic.classList.add("is-recording");
@@ -802,6 +878,7 @@ async function toggleMicRecording(): Promise<void> {
 }
 
 async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
+  if (persisted.blockRisk >= 100) return;
   if (buffer.duration < 0.25) {
     showToast("录音太短了，多说两个字。");
     syncTomUI();
@@ -839,6 +916,7 @@ async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
 }
 
 async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
+  if (persisted.blockRisk >= 100) return;
   isBusy = true;
   btnSend.disabled = true;
   setTypingBubble(true);
@@ -856,7 +934,15 @@ async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
     }
     const transcript = (data.text || "").trim();
     speechTyping.firstElementChild!.textContent = "向前正在输入";
+    if (persisted.blockRisk >= 100) {
+      isBusy = false;
+      setTypingBubble(false);
+      btnSend.disabled = true;
+      return;
+    }
     if (!transcript) {
+      isBusy = false;
+      btnSend.disabled = false;
       setTypingBubble(false);
       showToast("没听清，大点声或者直接打字吧。");
       return;
@@ -869,7 +955,7 @@ async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
     speechTyping.firstElementChild!.textContent = "向前正在输入";
     setTypingBubble(false);
     isBusy = false;
-    btnSend.disabled = false;
+    btnSend.disabled = persisted.blockRisk >= 100;
     const msg = err instanceof Error ? err.message : "语音识别暂时不可用";
     showToast(`${msg}，可以先打字聊。`, 3200);
   }
@@ -908,6 +994,7 @@ function toggleVoicePopover(open: boolean): void {
 
 // ---------- Iconic Quotes Codex Modal ----------
 function openCodexModal(): void {
+  if (persisted.blockRisk >= 100) return;
   codexCount.textContent = `(${persona.iconicQuotes.length})`;
   renderCodexTabs();
   renderCodexGrid();

@@ -104,7 +104,7 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(document.getElementById("speech-text")!.textContent).toBe("消息 43");
   });
 
-  it("updates mood/block risk, activates #block-overlay at 100% risk, and recovers via milk tea", async () => {
+  it("updates mood/block risk, locks non-recovery controls at 100% risk, and recovers via #btn-unblock", async () => {
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -126,7 +126,7 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(blockOverlay.classList.contains("hidden")).toBe(true);
 
     // Triggering "叫前姨" pushes risk from 85% to 100% and activates #block-overlay
-    const qianyiBtn = document.querySelector<HTMLButtonElement>('[data-action="qianyi"]')!;
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="qianyi"]')!;
     qianyiBtn.click();
 
     expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
@@ -135,19 +135,61 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(blockOverlay.classList.contains("hidden")).toBe(false);
     expect(document.getElementById("stage")!.classList.contains("is-blocked")).toBe(true);
 
-    // Sending a chat message while blocked appends a rejected user message without calling /api/chat
+    // Non-recovery controls in both desktop grid and mobile strip are disabled with aria-disabled="true"
+    for (const containerId of ["action-grid-desktop", "action-strip-mobile"]) {
+      for (const action of ["fortune", "quote", "qianyi", "tom", "codex"]) {
+        const btn = document.querySelector<HTMLButtonElement>(`#${containerId} [data-action="${action}"]`)!;
+        expect(btn.disabled).toBe(true);
+        expect(btn.getAttribute("aria-disabled")).toBe("true");
+      }
+      const milkteaBtn = document.querySelector<HTMLButtonElement>(`#${containerId} [data-action="milktea"]`)!;
+      expect(milkteaBtn.disabled).toBe(false);
+      expect(milkteaBtn.hasAttribute("aria-disabled")).toBe(false);
+      expect(milkteaBtn.classList.contains("is-recovery")).toBe(true);
+    }
+
+    // Starter chips and composer controls are disabled, and placeholder explains recovery
+    const starterChips = Array.from(document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip"));
+    expect(starterChips.length).toBeGreaterThan(0);
+    for (const chip of starterChips) {
+      expect(chip.disabled).toBe(true);
+      expect(chip.getAttribute("aria-disabled")).toBe("true");
+    }
+
     const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
     const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    expect(chatInput.disabled).toBe(true);
+    expect(chatInput.getAttribute("aria-disabled")).toBe("true");
+    expect(chatInput.placeholder).toContain("已拉黑");
+    expect(btnSend.disabled).toBe(true);
+    expect(btnSend.getAttribute("aria-disabled")).toBe("true");
+    expect(btnMic.disabled).toBe(true);
+    expect(btnMic.getAttribute("aria-disabled")).toBe("true");
+    expect(chatForm.classList.contains("is-blocked")).toBe(true);
+
+    // Programmatic form submit while blocked does not append rejected messages or call /api/chat
+    const msgCountBeforeSubmit = document.getElementById("chat-list")!.children.length;
     chatInput.value = "前姐我错了";
     chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
     await flushMicrotasks();
 
-    expect(document.getElementById("block-last-msg")!.textContent).toBe("前姐我错了");
+    expect(document.getElementById("chat-list")!.children.length).toBe(msgCountBeforeSubmit);
+    expect(document.getElementById("block-last-msg")!.textContent).toBe("前姨在干嘛呢？");
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/api/chat")),
     ).toBe(false);
 
-    // Clicking #btn-unblock recovers with milk tea: risk drops to 20%, mood increases, overlay hides
+    // Utility controls remain enabled while blocked
+    expect((document.getElementById("btn-mute-desktop") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-voice-desktop") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-drawer-desktop") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-mute-mobile") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-voice-mobile") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-drawer-mobile") as HTMLButtonElement).disabled).toBe(false);
+
+    // Clicking #btn-unblock recovers with milk tea: risk drops to 20%, mood increases, overlay hides, controls re-enable
     const savedBeforeUnblock = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     document.getElementById("btn-unblock")!.click();
 
@@ -157,6 +199,105 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(blockOverlay.classList.contains("hidden")).toBe(true);
     expect(document.getElementById("stage")!.classList.contains("is-blocked")).toBe(false);
     expect(document.getElementById("risk-display-desktop")!.textContent).toBe("20%");
+    expect(qianyiBtn.disabled).toBe(false);
+    expect(qianyiBtn.hasAttribute("aria-disabled")).toBe(false);
+    expect(document.querySelector('#action-grid-desktop [data-action="milktea"]')!.classList.contains("is-recovery")).toBe(false);
+    expect(chatInput.disabled).toBe(false);
+    expect(chatInput.placeholder).toBe("跟向前说点啥，或者点左边麦说话…");
+    expect(btnSend.disabled).toBe(false);
+    expect(btnMic.disabled).toBe(false);
+    expect(chatForm.classList.contains("is-blocked")).toBe(false);
+    for (const chip of starterChips) {
+      expect(chip.disabled).toBe(false);
+    }
+  });
+
+  it("routes 送奶茶 to handleUnblock when blocked and restores normal milktea behavior after unblock", async () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 10,
+        blockRisk: 100,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    await bootApp();
+
+    const blockOverlay = document.getElementById("block-overlay")!;
+    const milkteaBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="milktea"]')!;
+    expect(blockOverlay.classList.contains("hidden")).toBe(false);
+    expect(milkteaBtn.disabled).toBe(false);
+    expect(milkteaBtn.classList.contains("is-recovery")).toBe(true);
+
+    // Click 送奶茶 while blocked -> executes handleUnblock
+    milkteaBtn.click();
+
+    expect(blockOverlay.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("20%");
+    expect(milkteaBtn.classList.contains("is-recovery")).toBe(false);
+    expect(document.getElementById("chat-list")!.textContent).toContain("你递了一杯20块奶茶认错，向前把你放出来了");
+
+    // Subsequent click on 送奶茶 executes normal milktea action
+    milkteaBtn.click();
+    expect(document.getElementById("chat-list")!.textContent).toContain("你转了 ￥20.00 请向前喝奶茶");
+  });
+
+  it("closes #codex-modal and cleanly cancels active mic recording when entering blocked state", async () => {
+    const cancelSpy = vi.fn();
+    const stopSpy = vi.fn();
+    const { AudioEngine } = await import("../../src/audio");
+    vi.spyOn(AudioEngine.prototype, "startRecording").mockResolvedValue({
+      stop: stopSpy,
+      cancel: cancelSpy,
+    });
+
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 50,
+        blockRisk: 85,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    await bootApp();
+
+    // Start recording and open codex modal before hitting 100% block risk
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
+    btnMic.click();
+    await flushMicrotasks();
+    expect(btnMic.classList.contains("is-recording")).toBe(true);
+
+    const codexBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="codex"]')!;
+    const codexModal = document.getElementById("codex-modal")!;
+    codexBtn.click();
+    expect(codexModal.classList.contains("hidden")).toBe(false);
+
+    // Trigger 100% block risk via 叫前姨
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="qianyi"]')!;
+    qianyiBtn.click();
+
+    expect(codexModal.classList.contains("hidden")).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(stopSpy).not.toHaveBeenCalled();
+    expect(btnMic.classList.contains("is-recording")).toBe(false);
+    expect(btnMic.disabled).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/api/stt")),
+    ).toBe(false);
   });
 
   it("resets mood, block risk, messages, and localStorage via #btn-reset", async () => {
