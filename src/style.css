@@ -1255,7 +1255,37 @@ select:focus-visible {
 .chat-panel-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
+}
+
+.reset-pill-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #b42318;
+  background: rgba(217, 38, 38, 0.1);
+  border: 1px solid rgba(217, 38, 38, 0.22);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.reset-pill-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.reset-pill-btn:hover,
+.reset-pill-btn[aria-expanded="true"] {
+  background: rgba(217, 38, 38, 0.17);
+  border-color: rgba(180, 35, 24, 0.36);
+  color: #991b1b;
 }
 
 .icon-ghost-btn {
@@ -1277,6 +1307,102 @@ select:focus-visible {
 .icon-ghost-btn:hover {
   background: rgba(0, 0, 0, 0.07);
   color: #111;
+}
+
+.chat-reset-bar {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(180, 35, 24, 0.16);
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.chat-reset-bar[data-mode="confirm"] {
+  background: #fdecec;
+  border-bottom-color: rgba(180, 35, 24, 0.18);
+}
+
+.chat-reset-bar[data-mode="undo"] {
+  background: #fff6e5;
+  border-bottom-color: rgba(182, 126, 16, 0.24);
+}
+
+.chat-reset-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-reset-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chat-reset-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: #4a1c1a;
+}
+
+.chat-reset-bar[data-mode="undo"] .chat-reset-text {
+  color: #5c3d0c;
+}
+
+.chat-reset-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.chat-reset-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.chat-reset-btn:active {
+  transform: scale(0.97);
+}
+
+.chat-reset-cancel {
+  background: #ffffff;
+  color: #444;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+.chat-reset-cancel:hover {
+  background: #f5f5f5;
+  color: #111;
+}
+
+.chat-reset-danger {
+  background: #b42318;
+  color: #ffffff;
+  border: 1px solid #991b1b;
+}
+
+.chat-reset-danger:hover {
+  background: #991b1b;
+}
+
+.chat-reset-undo-btn {
+  background: #ffffff;
+  color: #9a3412;
+  border: 1px solid rgba(182, 126, 16, 0.42);
+}
+
+.chat-reset-undo-btn:hover {
+  background: #fef0d5;
+  color: #7c2d12;
 }
 
 .chat-list {

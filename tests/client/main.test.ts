@@ -159,7 +159,7 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(document.getElementById("risk-display-desktop")!.textContent).toBe("20%");
   });
 
-  it("resets mood, block risk, messages, and localStorage via #btn-reset", async () => {
+  it("requires inline confirmation for #btn-reset, supports undo restore within 8s, and handles dismiss/invalidation edge cases", async () => {
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -167,6 +167,7 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
         blockRisk: 100,
         messages: [
           { id: "old-1", role: "user", content: "旧消息", timestamp: 1700000000000 },
+          { id: "old-2", role: "assistant", content: "别烦我了", emotion: "annoyed", timestamp: 1700000001000 },
         ],
         muted: true,
         voiceURI: "auto",
@@ -178,21 +179,101 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     );
 
     await bootApp();
-    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(false);
+    const btnReset = document.getElementById("btn-reset")!;
+    const resetBar = document.getElementById("chat-reset-bar")!;
+    const confirmView = document.getElementById("chat-reset-confirm-view")!;
+    const undoView = document.getElementById("chat-reset-undo-view")!;
+    const btnCancel = document.getElementById("btn-reset-cancel")!;
+    const btnConfirm = document.getElementById("btn-reset-confirm")!;
+    const btnUndo = document.getElementById("btn-reset-undo")!;
 
-    document.getElementById("btn-reset")!.click();
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(false);
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+
+    // 1. Clicking #btn-reset opens inline confirm bar without wiping state
+    btnReset.click();
+    expect(resetBar.classList.contains("hidden")).toBe(false);
+    expect(resetBar.dataset.mode).toBe("confirm");
+    expect(confirmView.classList.contains("hidden")).toBe(false);
+    expect(undoView.classList.contains("hidden")).toBe(true);
+    expect(btnReset.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
+
+    // 2. Clicking #btn-reset again collapses confirm bar without resetting
+    btnReset.click();
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+    expect(btnReset.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
+
+    // 3. Pressing Escape collapses confirm bar
+    btnReset.click();
+    expect(resetBar.classList.contains("hidden")).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+
+    // 4. Closing drawer collapses confirm bar
+    btnReset.click();
+    expect(resetBar.classList.contains("hidden")).toBe(false);
+    document.getElementById("btn-close-drawer")!.click();
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+    // Reopen drawer on desktop
+    document.getElementById("btn-drawer-desktop")!.click();
+
+    // 5. Clicking 取消 collapses confirm bar
+    btnReset.click();
+    btnCancel.click();
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+
+    // 6. Confirming reset clears state and displays 8s undo bar
+    btnReset.click();
+    btnConfirm.click();
 
     expect(document.getElementById("mood-display-desktop")!.textContent).toBe("😊 65");
     expect(document.getElementById("risk-display-desktop")!.textContent).toBe("15%");
     expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(true);
     expect(document.getElementById("speech-text")!.textContent).toBe("又重新开始了。你就是太闲。");
+    expect(resetBar.classList.contains("hidden")).toBe(false);
+    expect(resetBar.dataset.mode).toBe("undo");
+    expect(undoView.classList.contains("hidden")).toBe(false);
 
-    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    let saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     expect(saved.mood).toBe(65);
     expect(saved.blockRisk).toBe(15);
     expect(saved.lastRejectedMsg).toBe("前姨在干嘛呢？");
     expect(saved.messages).toHaveLength(2);
     expect(saved.messages[0].content).toBe("状态与对话已重置");
+
+    // 7. Clicking 撤销 restores previous snapshot, meters, messages, speech bubble, and localStorage
+    btnUndo.click();
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("mood-display-desktop")!.textContent).toContain("10");
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(false);
+    expect(document.getElementById("speech-text")!.textContent).toBe("别烦我了");
+    expect(document.getElementById("chat-list")!.textContent).toContain("旧消息");
+
+    saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.mood).toBe(10);
+    expect(saved.blockRisk).toBe(100);
+    expect(saved.lastRejectedMsg).toBe("被拉黑了");
+    expect(saved.messages).toHaveLength(2);
+    expect(saved.messages[0].content).toBe("旧消息");
+
+    // 8. Appending a new message while undo is active immediately clears undo bar
+    btnReset.click();
+    btnConfirm.click();
+    expect(resetBar.classList.contains("hidden")).toBe(false);
+    expect(resetBar.dataset.mode).toBe("undo");
+
+    document.querySelector<HTMLButtonElement>('[data-action="fortune"]')!.click();
+    expect(resetBar.classList.contains("hidden")).toBe(true);
+
+    // 9. Undo bar automatically expires after 8 seconds
+    btnReset.click();
+    btnConfirm.click();
+    expect(resetBar.classList.contains("hidden")).toBe(false);
+    vi.advanceTimersByTime(8000);
+    expect(resetBar.classList.contains("hidden")).toBe(true);
   });
 
   it("filters #codex-modal quotes by category tab and search input", async () => {
