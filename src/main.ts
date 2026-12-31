@@ -1469,8 +1469,10 @@ async function sendChatMessage(
     return;
   }
 
-  // Unlock audio synchronously inside the user gesture before any await/delay
+  // 在用户手势调用栈内同步解锁音频，并立即中止上一轮残留播报及预取队列
   audio.unlock();
+  audio.stopSpeech();
+  endLipSync();
 
   if (!retryMessage && callState.active) {
     if (fromStt) {
