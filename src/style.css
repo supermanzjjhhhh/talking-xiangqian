@@ -294,8 +294,21 @@ select:focus-visible {
 }
 
 .action-btn:disabled,
+.action-btn.act-tom.is-active:disabled {
+  color: #a8a29e;
+  background: rgba(231, 229, 228, 0.72);
+  border-color: rgba(214, 211, 209, 0.65);
+  box-shadow: none;
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.action-btn:disabled svg {
+  color: #a8a29e;
+}
+
 .action-btn.is-busy-disabled,
-.pill-act:disabled,
 .pill-act.is-busy-disabled {
   opacity: 0.46;
   filter: grayscale(0.55);
@@ -314,6 +327,25 @@ select:focus-visible {
   color: #82431d;
   background: linear-gradient(180deg, #fffaf5, #fbe7d2);
   border-color: rgba(168, 99, 52, 0.3);
+}
+
+.action-btn.act-milktea.is-recovery,
+.pill-act.act-milktea.is-recovery {
+  color: #c2410c;
+  background: #fff7ed;
+  border-color: #f97316;
+  box-shadow: 0 0 0 1px #f97316, 0 0 14px rgba(249, 115, 22, 0.3);
+}
+
+.action-btn.act-milktea.is-recovery svg,
+.pill-act.act-milktea.is-recovery svg {
+  color: #ea580c;
+}
+
+.action-btn.act-milktea.is-recovery:hover,
+.pill-act.act-milktea.is-recovery:hover {
+  background: #ffedd5;
+  box-shadow: 0 0 0 1px #ea580c, 0 6px 18px rgba(249, 115, 22, 0.36);
 }
 
 .act-quote {
@@ -1311,7 +1343,15 @@ select:focus-visible {
   transform: translateY(-1px);
 }
 
-.starter-chip:disabled,
+.starter-chip:disabled {
+  color: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.12);
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .starter-chip.is-busy-disabled {
   opacity: 0.46;
   filter: grayscale(0.45);
@@ -1328,6 +1368,12 @@ select:focus-visible {
   border-radius: 999px;
   padding: 6px 6px 6px 8px;
   box-shadow: 0 12px 28px rgba(32, 4, 4, 0.34);
+}
+
+.composer-bar.is-blocked {
+  background: rgba(231, 223, 213, 0.72);
+  border-color: rgba(255, 255, 255, 0.18);
+  opacity: 0.65;
 }
 
 .mic-btn {
@@ -1353,8 +1399,11 @@ select:focus-visible {
   background: rgba(143, 23, 19, 0.18);
 }
 
-.mic-btn:disabled {
-  opacity: 0.46;
+.mic-btn:disabled,
+.mic-btn.is-tom:disabled {
+  background: rgba(214, 211, 209, 0.72);
+  color: #a8a29e;
+  opacity: 0.65;
   cursor: not-allowed;
 }
 
@@ -1409,6 +1458,15 @@ select:focus-visible {
   color: #9b7f78;
 }
 
+.chat-input:disabled {
+  color: #78716c;
+  cursor: not-allowed;
+}
+
+.chat-input:disabled::placeholder {
+  color: #78716c;
+}
+
 .send-btn {
   flex: 0 0 auto;
   padding: 9px 18px;
@@ -1432,6 +1490,14 @@ select:focus-visible {
 .send-btn:disabled {
   opacity: 0.55;
   cursor: wait;
+}
+
+.composer-bar.is-blocked .send-btn:disabled {
+  background: #a8a29e;
+  color: #f5f5f4;
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 /* ---- Right Collapsible WeChat Chat Drawer ---- */
@@ -2111,7 +2177,7 @@ select:focus-visible {
     top: max(10px, env(safe-area-inset-top));
     left: 10px;
     right: 10px;
-    z-index: 20;
+    z-index: 28;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -2349,7 +2415,7 @@ select:focus-visible {
     right: 0;
     bottom: 0;
     max-width: none;
-    z-index: 22;
+    z-index: 28;
     padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
     background: linear-gradient(180deg, rgba(66, 8, 8, 0) 0%, rgba(56, 7, 7, 0.66) 28%, rgba(44, 6, 6, 0.86) 100%);
     gap: 6px;
@@ -2382,6 +2448,20 @@ select:focus-visible {
   .pill-act svg {
     width: 15px;
     height: 15px;
+  }
+
+  .pill-act:disabled,
+  .pill-act.act-tom.is-active:disabled {
+    color: #a8a29e;
+    background: rgba(231, 229, 228, 0.72);
+    border-color: rgba(214, 211, 209, 0.65);
+    box-shadow: none;
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+
+  .pill-act:disabled svg {
+    color: #a8a29e;
   }
 
   .starter-chip {
