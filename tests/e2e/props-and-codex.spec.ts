@@ -118,4 +118,35 @@ test.describe("P1: Interactive props & Codex modal (#codex-modal)", () => {
 
     errors.assertNoErrors();
   });
+
+  test("throttles rapid prop clicks with cooldown and caps active particles in #fx-layer", async ({
+    page,
+  }) => {
+    const errors = attachErrorCollectors(page);
+    await mockSilentTts(page);
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-desktop").click();
+
+    const fortuneBtn = page.locator('#action-grid-desktop [data-action="fortune"]');
+    const beforeMessages = await page.locator("#chat-list .msg-row").count();
+
+    let maxParticlesSeen = 0;
+    for (let i = 0; i < 10; i++) {
+      await fortuneBtn.click();
+      const count = await page.locator("#fx-layer > *").count();
+      if (count > maxParticlesSeen) maxParticlesSeen = count;
+      await page.waitForTimeout(100);
+    }
+
+    const afterMessages = await page.locator("#chat-list .msg-row").count();
+    const triggeredCount = (afterMessages - beforeMessages) / 2;
+
+    expect(maxParticlesSeen).toBeGreaterThan(0);
+    expect(maxParticlesSeen).toBeLessThanOrEqual(48);
+    // 10 clicks over ~1s with 350ms cooldown should trigger far fewer than 10 times
+    expect(triggeredCount).toBeLessThan(10);
+
+    errors.assertNoErrors();
+  });
 });
