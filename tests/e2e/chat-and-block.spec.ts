@@ -322,7 +322,7 @@ test.describe("P0: Core chat & Blocked / Rejected Easter egg loop", () => {
     expect(seenPayloads[1].history?.some((m) => m.content === promptText)).toBe(false);
 
     const matchingCount = await page.evaluate((text) => {
-      const raw = window.localStorage.getItem("talking-xiangqian:v1");
+      const raw = window.localStorage.getItem("talking-xiangqian:v2");
       const parsed = raw ? JSON.parse(raw) : { messages: [] };
       return parsed.messages.filter(
         (m: { role: string; content: string }) => m.role === "user" && m.content === text,
