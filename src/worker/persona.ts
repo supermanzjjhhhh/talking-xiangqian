@@ -111,6 +111,10 @@ export function getClientPersonaPack(): PersonaClientPack {
     starterReactions: personaPack.starterReactions,
     starterPrompts: personaPack.starterPrompts,
     blockEggMessages: personaPack.blockEggMessages,
+    comboRagePool: personaPack.comboRagePool,
+    quickCallPool: personaPack.quickCallPool,
+    quickCallHangupPool: personaPack.quickCallHangupPool,
+    quickCallPrompts: personaPack.quickCallPrompts,
   };
 }
 

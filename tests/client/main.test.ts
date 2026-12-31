@@ -306,4 +306,136 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     expect(saved.tomMode).toBe(false);
   });
+
+  it("tracks 1.8s combo window, spawns floating meme text with x3/x5, triggers 5-hit rage, and resets after timeout", async () => {
+    await bootApp();
+    // Mute audio so SFX/TTS run cleanly in jsdom while floating meme text still renders
+    document.getElementById("btn-mute-desktop")!.click();
+
+    const fxLayer = document.getElementById("fx-layer")!;
+    const dangerFlash = document.getElementById("danger-flash")!;
+    const headZone = document.querySelector<HTMLButtonElement>(".hit-zone.zone-head")!;
+
+    // 4 rapid taps within 1.8s -> combo 1..4, floating meme texts spawned, no rage yet
+    for (let i = 1; i <= 4; i++) {
+      headZone.click();
+      vi.advanceTimersByTime(250);
+    }
+    const memesBeforeRage = Array.from(fxLayer.querySelectorAll<HTMLElement>(".fx-meme-text"));
+    expect(memesBeforeRage.length).toBeGreaterThanOrEqual(3);
+    expect(memesBeforeRage.some((el) => el.textContent?.includes("x3"))).toBe(true);
+    expect(memesBeforeRage.some((el) => el.classList.contains("is-rage"))).toBe(false);
+
+    // 5th tap within 1.8s -> triggers 5-hit Red-Hot Rage (红温暴走)
+    headZone.click();
+    expect(dangerFlash.classList.contains("is-flashing")).toBe(true);
+    const rageNode = fxLayer.querySelector<HTMLElement>(".fx-meme-text.is-rage");
+    expect(rageNode).not.toBeNull();
+    expect(rageNode!.textContent).toContain("x5");
+    expect(document.getElementById("speech-meta")!.textContent).toContain("红温暴走");
+
+    // Wait > 3.2s cooldown & > 1.8s window -> next tap resets combo to 1 (no rage)
+    vi.advanceTimersByTime(4000);
+    const fortuneBtn = document.querySelector<HTMLButtonElement>('[data-action="fortune"]')!;
+    fortuneBtn.click();
+    const latestMeme = Array.from(fxLayer.querySelectorAll<HTMLElement>(".fx-meme-text")).at(-1);
+    expect(latestMeme).toBeDefined();
+    expect(latestMeme!.dataset.combo).toBe("1");
+    expect(latestMeme!.classList.contains("is-rage")).toBe(false);
+
+    // Waiting > 1.8s again keeps combo reset at 1
+    vi.advanceTimersByTime(2000);
+    fortuneBtn.click();
+    const afterTimeoutMeme = Array.from(fxLayer.querySelectorAll<HTMLElement>(".fx-meme-text")).at(-1);
+    expect(afterTimeoutMeme).toBeDefined();
+    expect(afterTimeoutMeme!.dataset.combo).toBe("1");
+  });
+
+  it("caps concurrent floating meme text DOM nodes in #fx-layer at 18", async () => {
+    await bootApp();
+    document.getElementById("btn-mute-desktop")!.click();
+
+    const fxLayer = document.getElementById("fx-layer")!;
+    const milkteaBtn = document.querySelector<HTMLButtonElement>('[data-action="milktea"]')!;
+
+    for (let i = 0; i < 25; i++) {
+      milkteaBtn.click();
+    }
+    expect(fxLayer.querySelectorAll(".fx-meme-text").length).toBeLessThanOrEqual(18);
+  });
+
+  it("supports quick-Q&A phone mode with zero /api/chat or /api/tts requests, tomMode exclusivity, and clean teardown", async () => {
+    await bootApp();
+
+    const tomBtn = document.querySelector<HTMLButtonElement>('[data-action="tom"]')!;
+    const callBtn = document.querySelector<HTMLButtonElement>('[data-action="call"]')!;
+    const callPill = document.getElementById("call-stage-pill")!;
+    const tomPill = document.getElementById("tom-stage-pill")!;
+    const hangupBtn = document.getElementById("btn-call-hangup")!;
+
+    // Turn on tomMode first, then enter phone mode -> tomMode automatically turns off
+    tomBtn.click();
+    expect(tomPill.classList.contains("hidden")).toBe(false);
+
+    callBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(false);
+    expect(tomPill.classList.contains("hidden")).toBe(true);
+    expect(tomBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(callBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Verify phone mode is session-only and not persisted to localStorage
+    const savedDuringCall = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(savedDuringCall.callMode).toBeUndefined();
+    expect(savedDuringCall.comboCount).toBeUndefined();
+
+    // Run 5 consecutive quick-call Q&A rounds via quick chips and chat input
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    const starterChips = document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip");
+    expect(starterChips.length).toBeGreaterThanOrEqual(4);
+
+    starterChips[0].click();
+    starterChips[1].click();
+    for (let i = 0; i < 3; i++) {
+      chatInput.value = `快问问题 ${i + 1}`;
+      chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    }
+    await flushMicrotasks();
+
+    // Zero /api/chat and zero /api/tts requests during phone mode
+    const apiChatCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/chat"));
+    const apiTtsCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/tts"));
+    expect(apiChatCalls).toHaveLength(0);
+    expect(apiTtsCalls).toHaveLength(0);
+
+    // Hangup button exits call mode and shows hangup line
+    hangupBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(callBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(document.getElementById("speech-meta")!.textContent).toContain("已挂断");
+
+    // Re-enter call mode, then turn on tomMode -> call mode exits automatically
+    callBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(false);
+    tomBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(tomPill.classList.contains("hidden")).toBe(false);
+
+    // Re-enter call mode, trigger 100% block -> call mode hangs up & floating memes clear
+    callBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(false);
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('[data-action="qianyi"]')!;
+    for (let i = 0; i < 5; i++) {
+      qianyiBtn.click();
+      vi.advanceTimersByTime(100);
+    }
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(false);
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("fx-layer")!.querySelectorAll(".fx-meme-text")).toHaveLength(0);
+
+    // Reset clears everything cleanly
+    document.getElementById("btn-reset")!.click();
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("fx-layer")!.querySelectorAll(".fx-meme-text")).toHaveLength(0);
+  });
 });

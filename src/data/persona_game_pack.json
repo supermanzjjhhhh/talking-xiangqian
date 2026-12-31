@@ -1395,5 +1395,163 @@
     "拒收提醒：刚刚谁一口一个前姨来着？",
     "别戳了，去喝杯水或者赶紧找个女朋友，别这么闲。",
     "对方已开启“耳根清净”模式，点‘求放出’试试运气。"
+  ],
+  "comboRagePool": [
+    {
+      "text": "？滚。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 10,
+      "moodDelta": -8
+    },
+    {
+      "text": "再戳我脸，你今天别想听我说一句好话。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 10,
+      "moodDelta": -8
+    },
+    {
+      "text": "你是不是有病。手拿开。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 9,
+      "moodDelta": -7
+    },
+    {
+      "text": "别烦我，等下我又拉黑。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 11,
+      "moodDelta": -8
+    },
+    {
+      "text": "又拍我。再戳等下我拉黑。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 10,
+      "moodDelta": -7
+    },
+    {
+      "text": "你是不是有病。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 8,
+      "moodDelta": -6
+    }
+  ],
+  "quickCallPool": [
+    {
+      "text": "？滚。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 4,
+      "moodDelta": -2
+    },
+    {
+      "text": "想得美",
+      "emotion": "annoyed",
+      "blockRiskDelta": 2,
+      "moodDelta": -1
+    },
+    {
+      "text": "笑死。",
+      "emotion": "laugh",
+      "blockRiskDelta": -2,
+      "moodDelta": 4
+    },
+    {
+      "text": "你是不是有病。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 3,
+      "moodDelta": -2
+    },
+    {
+      "text": "叼毛。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 3,
+      "moodDelta": -1
+    },
+    {
+      "text": "什么鬼。",
+      "emotion": "surprised",
+      "blockRiskDelta": 1,
+      "moodDelta": 0
+    },
+    {
+      "text": "你就是太闲。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 2,
+      "moodDelta": -1
+    },
+    {
+      "text": "东边不亮西边亮。",
+      "emotion": "talk",
+      "blockRiskDelta": -2,
+      "moodDelta": 3
+    },
+    {
+      "text": "蚊子腿也是肉。",
+      "emotion": "talk",
+      "blockRiskDelta": -2,
+      "moodDelta": 3
+    },
+    {
+      "text": "早点洗澡睡觉了。",
+      "emotion": "idle",
+      "blockRiskDelta": -1,
+      "moodDelta": 2
+    },
+    {
+      "text": "今天小赚",
+      "emotion": "laugh",
+      "blockRiskDelta": -3,
+      "moodDelta": 5
+    },
+    {
+      "text": "盆满钵满",
+      "emotion": "laugh",
+      "blockRiskDelta": -3,
+      "moodDelta": 5
+    },
+    {
+      "text": "收米。五毛也是爱",
+      "emotion": "laugh",
+      "blockRiskDelta": -2,
+      "moodDelta": 4
+    },
+    {
+      "text": "你这问的就有点冒昧了。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 3,
+      "moodDelta": -1
+    }
+  ],
+  "quickCallHangupPool": [
+    {
+      "text": "早点洗澡睡觉了。",
+      "emotion": "idle",
+      "blockRiskDelta": 0,
+      "moodDelta": 1
+    },
+    {
+      "text": "睡觉，明天的事情明天说。",
+      "emotion": "idle",
+      "blockRiskDelta": 0,
+      "moodDelta": 1
+    },
+    {
+      "text": "很忙，不要老艾特我。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 2,
+      "moodDelta": -1
+    },
+    {
+      "text": "别烦我，等下我又拉黑。",
+      "emotion": "annoyed",
+      "blockRiskDelta": 3,
+      "moodDelta": -2
+    }
+  ],
+  "quickCallPrompts": [
+    "我明天能发大财吗？",
+    "请我喝杯奶茶行不行？",
+    "今晚吃火锅还是夜宵？",
+    "前姨你在摸鱼吗？",
+    "我是不是你最好的群友？",
+    "现在冲进去能吃肉吗？"
   ]
 }
