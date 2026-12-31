@@ -211,12 +211,18 @@ async function handleChat(
     ? parseSeasonalDateOverride(reqUrl.search)
     : null;
 
+  const promptContext = {
+    timeContext: input.timeContext,
+    userProfileSummary: input.userProfileSummary,
+    seasonalDate,
+  };
+
   const messages = buildChatMessages(
     input.message,
     input.history,
     input.mood,
     input.blockRisk,
-    { seasonalDate },
+    promptContext,
   );
 
   let lastError: string | null = null;
@@ -229,9 +235,13 @@ async function handleChat(
     const promptMode = env.CHAT_CUSTOM_PROMPT_MODE?.trim().toLowerCase();
     const customMessages =
       promptMode === "sft"
-        ? buildCustomSftMessages(input.message, input.history, input.mood, input.blockRisk, {
-            seasonalDate,
-          })
+        ? buildCustomSftMessages(
+            input.message,
+            input.history,
+            input.mood,
+            input.blockRisk,
+            promptContext,
+          )
         : messages;
     const customStart = Date.now();
     const controller = new AbortController();

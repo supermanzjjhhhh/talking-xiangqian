@@ -120,7 +120,8 @@ test.describe("P1: Seasonal easter egg engine (2027 New Year & Spring Festival)"
     await page.goto("/?seasonalDate=2027-01-05", { waitUntil: "networkidle" });
 
     await expect(page.locator("#app")).not.toHaveAttribute("data-seasonal-pack", /.+/);
-    await expect(page.locator("#speech-text")).toHaveText("别烦我，有话快说。");
+    await expect(page.locator("#speech-text")).toHaveText(/.+/);
+    await expect(page.locator("#speech-meta")).toContainText("北京时间");
     await expect(page.locator("#starter-row .starter-chip.is-seasonal")).toHaveCount(0);
     await expect(page.locator("#starter-row .starter-chip").first()).toHaveText(
       "今天小赚还是吃面？",

@@ -68,6 +68,11 @@
       <symbol id="icon-drawer" viewBox="0 0 24 24">
         <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
       </symbol>
+      <symbol id="icon-profile" viewBox="0 0 24 24">
+        <rect x="4" y="3.5" width="16" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <circle cx="12" cy="9.5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7" />
+        <path d="M8 16.2c.9-1.7 2.4-2.5 4-2.5s3.1.8 4 2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
     </svg>
 
     <div id="app" class="app-shell">
@@ -106,6 +111,22 @@
             <p class="meter-hint" id="risk-hint">还在安全区，别乱喊前姨。</p>
           </div>
         </section>
+
+        <button
+          type="button"
+          class="profile-entry-card"
+          id="btn-profile-desktop"
+          aria-label="打开向前对你的印象档案"
+        >
+          <div class="profile-entry-top">
+            <span class="profile-entry-title">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-profile"></use></svg>
+              <span>印象档案</span>
+            </span>
+            <span class="beijing-period-pill" id="beijing-period-pill">北京时间</span>
+          </div>
+          <p class="profile-entry-summary" id="profile-entry-summary">连续 1 天 · 奶茶 0 杯 · 图鉴 0/48</p>
+        </button>
 
         <section class="action-card" aria-label="快捷互动">
           <div class="section-title-row">
@@ -192,6 +213,9 @@
                   </div>
                 </div>
                 <div class="hud-actions">
+                  <button type="button" class="hud-icon-btn" id="btn-profile-mobile" aria-label="印象档案" title="印象档案">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-profile"></use></svg>
+                  </button>
                   <button type="button" class="hud-icon-btn" id="btn-mute-mobile" aria-label="静音开关">
                     <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-on"></use></svg>
                     <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-off"></use></svg>
@@ -401,7 +425,7 @@
           aria-live="polite"
         >
           <div class="chat-reset-confirm" id="chat-reset-confirm-view">
-            <p class="chat-reset-text">清空全部聊天记录并重置状态？</p>
+            <p class="chat-reset-text">清空聊天记录并重置状态？（长期印象档案与图鉴进度会保留）</p>
             <div class="chat-reset-actions">
               <button type="button" class="chat-reset-btn chat-reset-cancel" id="btn-reset-cancel">取消</button>
               <button type="button" class="chat-reset-btn chat-reset-danger" id="btn-reset-confirm">确认重置</button>
@@ -457,6 +481,19 @@
         </header>
 
         <div class="codex-controls">
+          <div class="codex-progress-row">
+            <div class="codex-progress-meta">
+              <span class="codex-progress-label" id="codex-progress-text">已点亮 0 / 48</span>
+              <div class="codex-progress-track" aria-hidden="true">
+                <div class="codex-progress-fill" id="codex-progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="codex-unlock-filters" id="codex-unlock-filters" role="group" aria-label="收集状态筛选">
+              <button type="button" class="codex-filter-pill is-active" data-unlock-filter="all" aria-pressed="true">全部</button>
+              <button type="button" class="codex-filter-pill" data-unlock-filter="unlocked" aria-pressed="false">已点亮</button>
+              <button type="button" class="codex-filter-pill" data-unlock-filter="locked" aria-pressed="false">未点亮</button>
+            </div>
+          </div>
           <input
             type="search"
             id="codex-search"
@@ -468,6 +505,82 @@
         </div>
 
         <div class="codex-grid" id="codex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Impression Profile Modal -->
+    <div class="modal-overlay hidden" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+      <div class="modal-sheet profile-sheet">
+        <header class="modal-head">
+          <div>
+            <h2 id="profile-title">向前对你的印象档案</h2>
+            <p class="modal-sub">
+              <span class="profile-period-badge" id="profile-period-badge">北京时间 · 正常营业</span>
+              <span class="profile-local-note">仅保存在当前浏览器本地</span>
+            </p>
+          </div>
+          <button type="button" class="icon-ghost-btn modal-close" id="btn-close-profile" aria-label="关闭印象档案">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="profile-body">
+          <section class="profile-comment-card" aria-label="向前评语">
+            <p class="profile-comment-label">向前私下给你的备注</p>
+            <p class="profile-comment-text" id="profile-impression-comment">刚来晃悠没多久，有话快说，别乱艾特我。</p>
+            <div class="profile-tags" id="profile-impression-tags"></div>
+          </section>
+
+          <section class="profile-stats-grid" aria-label="累计互动统计">
+            <div class="profile-stat-card">
+              <span class="profile-stat-label">连续来访</span>
+              <strong class="profile-stat-value" id="profile-stat-streak">1 天</strong>
+              <span class="profile-stat-sub" id="profile-stat-total-days">累计来访 1 天</span>
+            </div>
+            <div class="profile-stat-card">
+              <span class="profile-stat-label">被拉黑次数</span>
+              <strong class="profile-stat-value" id="profile-stat-blocked">0 次</strong>
+              <span class="profile-stat-sub">少喊前姨保平安</span>
+            </div>
+            <div class="profile-stat-card">
+              <span class="profile-stat-label">投喂奶茶</span>
+              <strong class="profile-stat-value" id="profile-stat-milktea">0 杯</strong>
+              <span class="profile-stat-sub">20 块一杯交保护费</span>
+            </div>
+            <div class="profile-stat-card">
+              <span class="profile-stat-label">名场面收集</span>
+              <strong class="profile-stat-value" id="profile-stat-quotes">0 / 48</strong>
+              <span class="profile-stat-sub">互动与图鉴均可点亮</span>
+            </div>
+          </section>
+
+          <section class="profile-progress-card" aria-label="名场面收集进度">
+            <div class="profile-progress-head">
+              <span>名场面点亮进度</span>
+              <strong id="profile-progress-percent">0%</strong>
+            </div>
+            <div class="meter-track" aria-hidden="true">
+              <div class="meter-fill mood-fill" id="profile-progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="profile-progress-actions">
+              <button type="button" class="secondary-btn" id="btn-profile-open-codex">去名场面图鉴看看</button>
+            </div>
+          </section>
+
+          <footer class="profile-footer">
+            <div class="profile-clear-row" id="profile-clear-row">
+              <span class="profile-clear-hint">重置聊天记录不会清空本档案</span>
+              <button type="button" class="ghost-text-btn profile-clear-trigger" id="btn-clear-profile">清空长期档案</button>
+            </div>
+            <div class="profile-clear-confirm hidden" id="profile-clear-confirm">
+              <span>确认清空连续来访、拉黑、奶茶与图鉴收集进度？</span>
+              <div class="profile-clear-confirm-actions">
+                <button type="button" class="chat-reset-btn chat-reset-cancel" id="btn-clear-profile-cancel">取消</button>
+                <button type="button" class="chat-reset-btn chat-reset-danger" id="btn-clear-profile-confirm">确认清空</button>
+              </div>
+            </div>
+          </footer>
+        </div>
       </div>
     </div>
 

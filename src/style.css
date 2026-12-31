@@ -2770,3 +2770,342 @@ select:focus-visible {
     100% { transform: translateX(3%) scale(1, 1); }
   }
 }
+
+/* ============================================
+   Beijing Time & Impression Profile + Codex Progress
+   ============================================ */
+.profile-entry-card {
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 248, 238, 0.93);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 226, 138, 0.5);
+  border-radius: var(--radius-lg);
+  padding: 12px 15px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.profile-entry-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--gold);
+  background: rgba(255, 251, 244, 0.98);
+}
+
+.profile-entry-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profile-entry-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--crimson-mid);
+}
+
+.profile-entry-title svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.beijing-period-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-dark);
+  background: rgba(244, 197, 66, 0.24);
+  border: 1px solid rgba(182, 126, 16, 0.24);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.profile-entry-summary {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+/* ---- Codex Progress & Unlock Filter ---- */
+.codex-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.codex-progress-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.codex-progress-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--crimson-mid);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-progress-track {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(143, 23, 19, 0.12);
+  overflow: hidden;
+}
+
+.codex-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f49b24 0%, #f4c542 55%, #17a368 100%);
+  transition: width 0.3s ease;
+}
+
+.codex-unlock-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.codex-filter-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: #fff;
+  border: 1px solid rgba(143, 23, 19, 0.16);
+  transition: all 0.12s ease;
+}
+
+.codex-filter-pill.is-active {
+  background: var(--gold);
+  color: #4e0b0a;
+  border-color: rgba(182, 126, 16, 0.45);
+}
+
+.quote-card-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quote-status-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.quote-status-badge.is-unlocked {
+  color: #0f766e;
+  background: rgba(20, 184, 166, 0.14);
+  border: 1px solid rgba(20, 184, 166, 0.3);
+}
+
+.quote-status-badge.is-locked {
+  color: #7c6660;
+  background: rgba(124, 102, 96, 0.1);
+}
+
+.quote-card.is-unlocked {
+  border-color: rgba(244, 197, 66, 0.65);
+  background: linear-gradient(180deg, #fffdf8, #ffffff);
+}
+
+/* ---- Impression Profile Modal ---- */
+.profile-sheet {
+  width: min(100%, 540px);
+}
+
+.profile-period-badge {
+  display: inline-block;
+  font-weight: 700;
+  color: var(--crimson-mid);
+  background: rgba(244, 197, 66, 0.28);
+  padding: 1px 8px;
+  border-radius: 999px;
+  margin-right: 6px;
+}
+
+.profile-local-note {
+  color: var(--ink-muted);
+}
+
+.profile-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-comment-card {
+  background: linear-gradient(135deg, rgba(200, 44, 29, 0.08), rgba(244, 197, 66, 0.16));
+  border: 1px solid rgba(182, 126, 16, 0.26);
+  border-radius: 16px;
+  padding: 13px 15px;
+}
+
+.profile-comment-label {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gold-dark);
+}
+
+.profile-comment-text {
+  margin: 6px 0 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.profile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.profile-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--crimson-mid);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(143, 23, 19, 0.18);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.profile-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.profile-stat-card {
+  background: #fff;
+  border: 1px solid rgba(143, 23, 19, 0.12);
+  border-radius: 14px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.profile-stat-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.profile-stat-value {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--crimson-mid);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-stat-sub {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.profile-progress-card {
+  background: #fff;
+  border: 1px solid rgba(143, 23, 19, 0.12);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.profile-progress-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.profile-progress-actions .secondary-btn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.profile-footer {
+  border-top: 1px solid rgba(143, 23, 19, 0.1);
+  padding-top: 12px;
+}
+
+.profile-clear-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.profile-clear-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.profile-clear-trigger {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b42318;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.profile-clear-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdecec;
+  border: 1px solid rgba(180, 35, 24, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #4a1c1a;
+}
+
+.profile-clear-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+

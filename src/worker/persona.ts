@@ -2,6 +2,7 @@ import rawPack from "../data/persona_game_pack.json";
 import rawCorpusPool from "../data/persona_corpus_pool.json";
 import { resolveActiveSeasonalPack } from "../seasonal";
 import type {
+  BeijingPeriod,
   ChatTurn,
   CorpusPoolLine,
   CorpusPoolPair,
@@ -13,6 +14,8 @@ import type {
   PersonaCorpusPool,
   PersonaPack,
   SeasonalPack,
+  TimeContext,
+  UserProfileSummary,
 } from "../types";
 
 export const personaPack = rawPack as PersonaPack;
@@ -37,6 +40,22 @@ const VALID_EMOTIONS = new Set<Emotion>([
   "annoyed",
   "surprised",
 ]);
+
+const VALID_BEIJING_PERIODS = new Set<BeijingPeriod>([
+  "early_morning",
+  "trading",
+  "lunch",
+  "after_hours",
+  "late_night",
+]);
+
+const BEIJING_PERIOD_PROMPT_DESC: Record<BeijingPeriod, string> = {
+  early_morning: "清晨（05:00-09:14，刚起准备搬砖）",
+  trading: "A 股盘中（正在盯盘摸鱼）",
+  lunch: "午休干饭时间（11:30-13:00）",
+  after_hours: "收盘后/晚间放松时段（下班干饭摸鱼）",
+  late_night: "深夜熬夜时段（23:00-04:59，容易催对方早点洗澡睡觉）",
+};
 
 const BOOST_KEYWORDS = [
   "前姨",
@@ -93,6 +112,13 @@ export interface ValidatedChatInput {
   history: ChatTurn[];
   mood: number;
   blockRisk: number;
+  timeContext?: TimeContext;
+  userProfileSummary?: UserProfileSummary;
+}
+
+export interface ChatPromptContextOptions extends SeasonalPromptOptions {
+  timeContext?: TimeContext;
+  userProfileSummary?: UserProfileSummary;
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -117,7 +143,14 @@ export function getClientPersonaPack(): PersonaClientPack {
     quickCallPool: personaPack.quickCallPool,
     quickCallHangupPool: personaPack.quickCallHangupPool,
     quickCallPrompts: personaPack.quickCallPrompts,
+    timeGreetings: personaPack.timeGreetings,
+    timeIdleChatter: personaPack.timeIdleChatter,
   };
+}
+
+function parseBoundedInt(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.round(clamp(value, min, max));
 }
 
 export function validateChatPayload(body: unknown): ValidatedChatInput | null {
@@ -147,7 +180,58 @@ export function validateChatPayload(body: unknown): ValidatedChatInput | null {
       ? Math.round(clamp(record.blockRisk, 0, 100))
       : 15;
 
-  return { message, history, mood, blockRisk };
+  let timeContext: TimeContext | undefined;
+  if (record.timeContext && typeof record.timeContext === "object" && !Array.isArray(record.timeContext)) {
+    const tc = record.timeContext as Record<string, unknown>;
+    if (
+      typeof tc.beijingPeriod === "string" &&
+      VALID_BEIJING_PERIODS.has(tc.beijingPeriod as BeijingPeriod)
+    ) {
+      timeContext = {
+        beijingPeriod: tc.beijingPeriod as BeijingPeriod,
+        isWeekend: Boolean(tc.isWeekend),
+      };
+    }
+  }
+
+  let userProfileSummary: UserProfileSummary | undefined;
+  if (
+    record.userProfileSummary &&
+    typeof record.userProfileSummary === "object" &&
+    !Array.isArray(record.userProfileSummary)
+  ) {
+    const rawProfile = record.userProfileSummary as Record<string, unknown>;
+    const streakDays = parseBoundedInt(rawProfile.streakDays, 0, 3650);
+    const blockedCount = parseBoundedInt(rawProfile.blockedCount, 0, 999);
+    const milkteaCount = parseBoundedInt(rawProfile.milkteaCount, 0, 999);
+    const unlockedQuotesCount = parseBoundedInt(
+      rawProfile.unlockedQuotesCount,
+      0,
+      personaPack.iconicQuotes.length,
+    );
+    if (
+      streakDays !== null ||
+      blockedCount !== null ||
+      milkteaCount !== null ||
+      unlockedQuotesCount !== null
+    ) {
+      userProfileSummary = {
+        streakDays: streakDays ?? 0,
+        blockedCount: blockedCount ?? 0,
+        milkteaCount: milkteaCount ?? 0,
+        unlockedQuotesCount: unlockedQuotesCount ?? 0,
+      };
+    }
+  }
+
+  return {
+    message,
+    history,
+    mood,
+    blockRisk,
+    ...(timeContext ? { timeContext } : {}),
+    ...(userProfileSummary ? { userProfileSummary } : {}),
+  };
 }
 
 function stripForIndex(text: string): string {
@@ -577,22 +661,47 @@ function formatMoodHint(mood: number, blockRisk: number): string {
         : "当前状态：正常闲聊，松弛真实。";
 }
 
+function formatContextAndProfileLines(options?: ChatPromptContextOptions): string[] {
+  const lines: string[] = [];
+  if (options?.timeContext) {
+    const { beijingPeriod, isWeekend } = options.timeContext;
+    const desc = BEIJING_PERIOD_PROMPT_DESC[beijingPeriod];
+    lines.push(
+      `【北京时间】当前为${desc}（${isWeekend ? "周末" : "工作日"}），自然贴合该时段作息回应，不必生硬报时。`,
+    );
+  }
+  const profile = options?.userProfileSummary;
+  if (
+    profile &&
+    (profile.streakDays >= 2 ||
+      profile.blockedCount > 0 ||
+      profile.milkteaCount > 0 ||
+      profile.unlockedQuotesCount > 0)
+  ) {
+    lines.push(
+      `【群友印象档案】连续来访${profile.streakDays}天，曾被你拉黑${profile.blockedCount}次，投喂奶茶${profile.milkteaCount}杯，已解锁名场面${profile.unlockedQuotesCount}条；合适语境下偶尔顺嘴调侃，不要每句硬提。`,
+    );
+  }
+  return lines;
+}
+
 export function buildCustomSftMessages(
   message: string,
   history: ChatTurn[],
   mood: number,
   blockRisk: number,
-  options?: SeasonalPromptOptions,
+  options?: ChatPromptContextOptions,
 ): Array<{ role: "system" | "user" | "assistant"; content: string }> {
   const activePack = resolveSeasonalForWorker(options);
   const seasonalAddonSection = activePack?.systemPromptAddon
     ? ["", `【当前节庆限时语境（${activePack.name}）】`, activePack.systemPromptAddon]
     : [];
-
+  const extraLines = formatContextAndProfileLines(options);
   const systemInstruction = [
     personaPack.systemPrompt,
     "",
     `【此刻数值】心情=${mood}/100，拉黑风险=${blockRisk}/100。${formatMoodHint(mood, blockRisk)}`,
+    ...extraLines,
     ...seasonalAddonSection,
   ].join("\n");
 
@@ -611,7 +720,7 @@ export function buildChatMessages(
   history: ChatTurn[],
   mood: number,
   blockRisk: number,
-  options?: SeasonalPromptOptions,
+  options?: ChatPromptContextOptions,
 ): Array<{ role: "system" | "user" | "assistant"; content: string }> {
   const activePack = resolveSeasonalForWorker(options);
   const { quotes, fewShots } = retrieveRelevantQuotes(message, 5, {
@@ -649,11 +758,13 @@ export function buildChatMessages(
     : [];
 
   const moodHint = formatMoodHint(mood, blockRisk);
+  const extraContextLines = formatContextAndProfileLines(options);
 
   const systemInstruction = [
     personaPack.systemPrompt,
     "",
     `【此刻数值】心情=${mood}/100，拉黑风险=${blockRisk}/100。${moodHint}`,
+    ...extraContextLines,
     ...seasonalAddonSection,
     "",
     "【最相关的真实语录锚点（仅模仿语气节奏，自然化用，不要生硬背诵列表）】",

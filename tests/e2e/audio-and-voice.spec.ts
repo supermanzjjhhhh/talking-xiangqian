@@ -141,7 +141,7 @@ test.describe("P1: Audio / Voice pipeline & controls", () => {
     await expect(muteLabel).toHaveText("静音");
 
     const savedState = await page.evaluate(() => {
-      const raw = window.localStorage.getItem("talking-xiangqian:v1");
+      const raw = window.localStorage.getItem("talking-xiangqian:v2");
       return raw ? JSON.parse(raw) : null;
     });
     expect(savedState?.voiceURI).toBe("neural:zh-CN-XiaoxiaoNeural");
