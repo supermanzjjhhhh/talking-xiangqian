@@ -1,0 +1,85 @@
+# Cloudflare Workers 自动部署工作流
+# 仅在代码推送到 main 分支或手动触发时运行，禁止在 pull_request 上触发部署。
+name: Deploy Cloudflare Workers
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# 遵循最小权限原则，仅授予读取仓库内容权限
+permissions:
+  contents: read
+
+# 防止连续合入 main 分支时并发部署互相覆盖，按顺序排队执行
+concurrency:
+  group: deploy-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: 构建并部署到 Cloudflare Workers
+    # 在 Fork 仓库上干净跳过，避免缺少主仓库 Secrets 导致误报失败
+    if: github.repository == 'supermanzjjhhhh/talking-xiangqian'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: 配置 Node.js 环境
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 校验公开仓资产防泄漏
+        run: npm run verify:public-assets
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: 运行单元测试与资产脚本测试
+        run: npm test
+
+      - name: 构建生产产物
+        run: npm run build
+
+      - name: 校验 Cloudflare 部署 Secrets
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing_secrets=()
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            missing_secrets+=("CLOUDFLARE_API_TOKEN")
+          fi
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            missing_secrets+=("CLOUDFLARE_ACCOUNT_ID")
+          fi
+
+          if [ "${#missing_secrets[@]}" -gt 0 ]; then
+            missing_list="${missing_secrets[0]}"
+            for secret_name in "${missing_secrets[@]:1}"; do
+              missing_list="${missing_list}、${secret_name}"
+            done
+            echo "::error::缺少 Cloudflare Workers 部署所需的 GitHub Actions Secret：${missing_list}"
+            echo "请在仓库 Settings -> Secrets and variables -> Actions -> Repository secrets 中配置以下 Secret 后重试：" >&2
+            echo "  - CLOUDFLARE_API_TOKEN：具有 Cloudflare Workers 部署权限的 API Token" >&2
+            echo "  - CLOUDFLARE_ACCOUNT_ID：目标 Cloudflare 账号 ID（用于部署 Worker talking-xiangqian）" >&2
+            exit 1
+          fi
+
+      - name: 部署到 Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # 复用前面 npm run build 产出的构建结果，避免重复构建
+        run: npm run deploy -- --prebuilt

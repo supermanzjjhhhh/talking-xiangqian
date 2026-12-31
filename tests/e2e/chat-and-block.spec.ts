@@ -86,8 +86,30 @@ test.describe("P0: Core chat & Blocked / Rejected Easter egg loop", () => {
       expectedRiskAfterStarter!,
     );
 
-    // 4. Reset clears chat state & restores default meters (65 / 15%)
+    // 4. Reset requires inline confirmation, supports undo, and clears state on confirm
     await page.locator("#btn-reset").click();
+    await expect(page.locator("#chat-reset-bar")).toBeVisible();
+    await expect(page.locator("#chat-list")).toContainText(testPrompt);
+
+    await page.locator("#btn-reset-confirm").click();
+    await expect(page.locator("#mood-bar-role")).toHaveAttribute("aria-valuenow", "65");
+    await expect(page.locator("#risk-bar-role")).toHaveAttribute("aria-valuenow", "15");
+    await expect(page.locator("#speech-text")).toHaveText("又重新开始了。你就是太闲。");
+    await expect(page.locator("#chat-list")).not.toContainText(testPrompt);
+    await expect(page.locator("#btn-reset-undo")).toBeVisible();
+
+    // Undo restores prior state
+    await page.locator("#btn-reset-undo").click();
+    await expect(page.locator("#chat-reset-bar")).toBeHidden();
+    await expect(page.locator("#chat-list")).toContainText(testPrompt);
+    await expect(page.locator("#mood-bar-role")).toHaveAttribute(
+      "aria-valuenow",
+      expectedMoodAfterStarter!,
+    );
+
+    // Confirm reset again to leave state reset
+    await page.locator("#btn-reset").click();
+    await page.locator("#btn-reset-confirm").click();
     await expect(page.locator("#mood-bar-role")).toHaveAttribute("aria-valuenow", "65");
     await expect(page.locator("#risk-bar-role")).toHaveAttribute("aria-valuenow", "15");
     await expect(page.locator("#speech-text")).toHaveText("又重新开始了。你就是太闲。");
