@@ -9,6 +9,7 @@ import { createRefitMotion } from "./refitMotion";
 function hitZone(name: string): TouchZone {
   if (/^(hat_|hair_)/.test(name)) return "head";
   if (/^(head_skin|ear_|eye_|glasses_|lashes_|mouth_)/.test(name)) return "face";
+  if (name.startsWith("bag_")) return "body";
   return name.startsWith("shoe_") ? "feet" : "body";
 }
 
@@ -125,7 +126,7 @@ function configureMesh(mesh: THREE.SkinnedMesh, hat: THREE.IUniform<boolean>): v
   const name = mesh.name;
   mesh.userData.hitZone = hitZone(name);
   mesh.receiveShadow = true;
-  mesh.castShadow = /^(hat_|head_skin|body_skin|torso_tshirt|shorts_chino)/.test(name);
+  mesh.castShadow = /^(hat_|head_skin|body_skin|torso_tshirt|shorts_chino|bag_)/.test(name);
   // All primitives share bind space. Pad for motion without skinning the entire model on the CPU.
   mesh.geometry.computeBoundingSphere();
   mesh.boundingSphere = mesh.geometry.boundingSphere!.clone();
@@ -235,9 +236,10 @@ export async function loadRefit(modelUrl: string, signal: AbortSignal): Promise<
     resources.collect(root);
     signal.throwIfAborted();
     // GLTFLoader can resolve a scene with missing external textures.
+    const expectedTextures = parser.json.textures?.length ?? 0;
     const textures = await parser.getDependencies("texture");
     signal.throwIfAborted();
-    if (textures.length !== 16 || textures.some(t => !t?.image)) {
+    if (textures.length !== expectedTextures || textures.some(t => !t?.image)) {
       throw new Error("写实版贴图未加载完整");
     }
     return createRig(root, resources);
@@ -252,13 +254,17 @@ export async function loadRefit(modelUrl: string, signal: AbortSignal): Promise<
 
 function createRig(root: THREE.Group, resources: ModelResources): CharacterRig {
   try {
-    const groups: Record<Accessory, THREE.Object3D[]> = { hat: [], glasses: [] };
+    const groups: Record<Accessory, THREE.Object3D[]> = { hat: [], glasses: [], bag: [] };
     const hat = { value: true };
     root.traverse((obj) => {
       if (obj.name.startsWith("hat_")) groups.hat.push(obj);
       if (obj.name.startsWith("glasses_")) groups.glasses.push(obj);
+      if (obj.name.startsWith("bag_")) groups.bag.push(obj);
       if (obj instanceof THREE.SkinnedMesh) configureMesh(obj, hat);
     });
+    const availableAccessories = (["hat", "glasses", "bag"] as const).filter(
+      key => groups[key].length > 0,
+    );
     const hair = root.getObjectByName("hair_ribbons");
     if (!(hair instanceof THREE.SkinnedMesh)) throw new Error("写实版缺少发片");
     addHairDepthPass(hair);
@@ -266,11 +272,13 @@ function createRig(root: THREE.Group, resources: ModelResources): CharacterRig {
     const motion = createRefitMotion(root);
     return {
       root,
+      availableAccessories,
       update: motion.update,
       setAccessories(values) {
         hat.value = values.hat;
         for (const obj of groups.hat) obj.visible = values.hat;
         for (const obj of groups.glasses) obj.visible = values.glasses;
+        for (const obj of groups.bag) obj.visible = values.bag !== false;
       },
       dispose() {
         motion.dispose();

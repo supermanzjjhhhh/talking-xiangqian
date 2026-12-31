@@ -1,9 +1,23 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { Accessories, AvatarAdapter, AvatarCallbacks, CameraPreset } from "../avatar/types";
+import type {
+  Accessories,
+  AvatarAdapter,
+  AvatarCallbacks,
+  AvatarCapabilities,
+  CameraPreset,
+  ReactionCue,
+} from "../avatar/types";
 import type { Emotion, TouchZone } from "../types";
 import { loadRefit } from "./refit";
+import { REACTION_DURATIONS } from "./refitMotion";
 import type { CharacterRig } from "./types";
+
+const BASE_RIM_COLOR = new THREE.Color(0xffad7a);
+const ALERT_RIM_COLOR = new THREE.Color(0xff1e2a);
+const GOLD_RIM_COLOR = new THREE.Color(0xffdf78);
+const BASE_RIM_INTENSITY = 0.36;
+const BASE_KEY_INTENSITY = 0.94;
 
 interface StageView {
   host: HTMLElement;
@@ -15,7 +29,12 @@ interface StageView {
 
 export class CharacterStage3D implements AvatarAdapter {
   readonly kind = "3d-private";
-  readonly capabilities = { orbitCamera: true, accessories: true, customUpload: false };
+  capabilities: AvatarCapabilities = {
+    orbitCamera: true,
+    accessories: true,
+    availableAccessories: ["hat", "glasses"],
+    customUpload: false,
+  };
 
   private readonly events = new AbortController();
   private readonly scene = new THREE.Scene();
@@ -25,9 +44,11 @@ export class CharacterStage3D implements AvatarAdapter {
   private view?: StageView;
   private environment?: THREE.WebGLRenderTarget;
   private resizeObserver?: ResizeObserver;
+  private keyLight?: THREE.DirectionalLight;
+  private rimLight?: THREE.DirectionalLight;
   private rig?: CharacterRig;
   private cameraPreset: CameraPreset = "half";
-  private accessories: Accessories = { hat: true, glasses: true };
+  private accessories: Accessories = { hat: true, glasses: true, bag: true };
   private emotion: Emotion = "idle";
   private isSpeaking = false;
   private isTomRepeating = false;
@@ -35,6 +56,18 @@ export class CharacterStage3D implements AvatarAdapter {
   private targetMouthOpen = 0;
   private smoothedMouthOpen = 0;
   private tapImpulse = 0;
+
+  // Timed comic reaction cue & non-preempting camera/light offsets
+  private activeReaction: { cue: ReactionCue; startedAt: number; duration: number; cameraYielded: boolean } | null = null;
+  private camOffsetDist = 0;
+  private camOffsetY = 0;
+  private camOffsetYaw = 0;
+  private targetCamOffsetDist = 0;
+  private targetCamOffsetY = 0;
+  private targetCamOffsetYaw = 0;
+  private rimAlertStrength = 0;
+  private rimGoldStrength = 0;
+  private elapsedTime = 0;
 
   // Interactive camera orbit state
   private orbitYaw = 0;
@@ -106,6 +139,10 @@ export class CharacterStage3D implements AvatarAdapter {
           return;
         }
         this.rig = rig;
+        this.capabilities = {
+          ...this.capabilities,
+          availableAccessories: rig.availableAccessories,
+        };
         rig.setAccessories(this.accessories);
         this.scene.add(rig.root);
       });
@@ -158,7 +195,7 @@ export class CharacterStage3D implements AvatarAdapter {
     this.scene.add(hemi);
 
     // Main angled soft key light to sculpt facial contours & fabric wrinkles
-    const key = new THREE.DirectionalLight(0xfff5e8, 0.94);
+    const key = new THREE.DirectionalLight(0xfff5e8, BASE_KEY_INTENSITY);
     key.position.set(1.35, 2.25, 1.95);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -176,6 +213,7 @@ export class CharacterStage3D implements AvatarAdapter {
     key.shadow.camera.top = d;
     key.shadow.camera.bottom = -d;
     this.scene.add(key);
+    this.keyLight = key;
 
     // Gentle cool fill to preserve natural cheek/nose dimensionality
     const fill = new THREE.DirectionalLight(0xe6effc, 0.32);
@@ -183,9 +221,10 @@ export class CharacterStage3D implements AvatarAdapter {
     this.scene.add(fill);
 
     // Subtle warm crimson-gold rim from the iconic red fortune wall behind her
-    const rim = new THREE.DirectionalLight(0xffad7a, 0.36);
+    const rim = new THREE.DirectionalLight(BASE_RIM_COLOR.getHex(), BASE_RIM_INTENSITY);
     rim.position.set(0.15, 1.85, -2.0);
     this.scene.add(rim);
+    this.rimLight = rim;
   }
 
   private handleResize(): void {
@@ -227,6 +266,14 @@ export class CharacterStage3D implements AvatarAdapter {
     this.targetOrbitYaw = 0;
     this.targetOrbitPitch = 0;
     this.targetZoomFactor = 1.0;
+    this.yieldReactionCamera();
+  }
+
+  private yieldReactionCamera(): void {
+    this.targetCamOffsetDist = 0;
+    this.targetCamOffsetY = 0;
+    this.targetCamOffsetYaw = 0;
+    if (this.activeReaction) this.activeReaction.cameraYielded = true;
   }
 
   setEmotion(emotion: Emotion): void {
@@ -260,6 +307,25 @@ export class CharacterStage3D implements AvatarAdapter {
     this.tapImpulse = 1.0;
   }
 
+  triggerReaction(cue: ReactionCue): void {
+    const duration = REACTION_DURATIONS[cue];
+    this.activeReaction = {
+      cue,
+      startedAt: this.elapsedTime,
+      duration,
+      cameraYielded: false,
+    };
+    this.tapImpulse = Math.max(this.tapImpulse, 0.65);
+
+    if (cue === "callQianyi") {
+      this.rimAlertStrength = 1.0;
+    } else if (cue === "blocked") {
+      this.rimAlertStrength = 1.25;
+    } else if (cue === "milktea" || cue === "fortune") {
+      this.rimGoldStrength = cue === "fortune" ? 1.0 : 0.7;
+    }
+  }
+
   private bindPointerEvents(dom: HTMLCanvasElement, callbacks: AvatarCallbacks): void {
     const onPointerDown = (ev: PointerEvent) => {
       this.dragging = true;
@@ -290,6 +356,7 @@ export class CharacterStage3D implements AvatarAdapter {
         this.dragMoved = true;
       }
       if (this.dragMoved) {
+        this.yieldReactionCamera();
         this.targetOrbitYaw += dx * 0.0085;
         this.targetOrbitPitch = THREE.MathUtils.clamp(this.targetOrbitPitch + dy * 0.006, -0.45, 0.55);
       }
@@ -307,6 +374,7 @@ export class CharacterStage3D implements AvatarAdapter {
 
     const onWheel = (ev: WheelEvent) => {
       ev.preventDefault();
+      this.yieldReactionCamera();
       this.targetZoomFactor = THREE.MathUtils.clamp(
         this.targetZoomFactor * (1 + ev.deltaY * 0.0008),
         0.55,
@@ -352,21 +420,111 @@ export class CharacterStage3D implements AvatarAdapter {
     }
   }
 
+  private updateReactionTargets(): void {
+    const active = this.activeReaction;
+    if (!active || active.cameraYielded) {
+      this.targetCamOffsetDist = 0;
+      this.targetCamOffsetY = 0;
+      this.targetCamOffsetYaw = 0;
+      return;
+    }
+    const elapsed = this.elapsedTime - active.startedAt;
+    if (elapsed >= active.duration) {
+      this.activeReaction = null;
+      this.targetCamOffsetDist = 0;
+      this.targetCamOffsetY = 0;
+      this.targetCamOffsetYaw = 0;
+      return;
+    }
+    // Smooth pulse peaking early and returning to 0 before the reaction ends
+    const t = elapsed / active.duration;
+    const pulse = Math.sin(Math.min(1, t) * Math.PI) * (1 - 0.35 * t);
+    const scale = this.cameraPreset === "full" ? 1.25 : this.cameraPreset === "closeup" ? 0.55 : 1.0;
+
+    switch (active.cue) {
+      case "callQianyi":
+        this.targetCamOffsetDist = -0.34 * pulse * scale;
+        this.targetCamOffsetY = 0.075 * pulse;
+        this.targetCamOffsetYaw = 0;
+        break;
+      case "blocked":
+        this.targetCamOffsetDist = -0.42 * pulse * scale;
+        this.targetCamOffsetY = 0.085 * pulse;
+        this.targetCamOffsetYaw = 0;
+        break;
+      case "milktea":
+        this.targetCamOffsetDist = -0.15 * pulse * scale;
+        this.targetCamOffsetY = 0.025 * pulse;
+        this.targetCamOffsetYaw = 0;
+        break;
+      case "fortune":
+        this.targetCamOffsetDist = 0.14 * pulse * scale;
+        this.targetCamOffsetY = 0.04 * pulse;
+        this.targetCamOffsetYaw = 0;
+        break;
+      case "pokeLeft":
+      case "pokeRight": {
+        const dir = active.cue === "pokeLeft" ? 1 : -1;
+        this.targetCamOffsetDist = -0.11 * pulse * scale;
+        this.targetCamOffsetY = 0.02 * pulse;
+        this.targetCamOffsetYaw = dir * 0.045 * pulse;
+        break;
+      }
+    }
+  }
+
+  private updateLighting(dt: number): void {
+    if (this.rimAlertStrength > 0) {
+      this.rimAlertStrength = Math.max(0, this.rimAlertStrength - dt * 1.45);
+    }
+    if (this.rimGoldStrength > 0) {
+      this.rimGoldStrength = Math.max(0, this.rimGoldStrength - dt * 1.5);
+    }
+    if (!this.rimLight) return;
+
+    const alert = Math.max(this.rimAlertStrength, this.isBlocked ? 0.35 : 0);
+    const gold = alert > 0.05 ? 0 : this.rimGoldStrength;
+    if (alert > 0) {
+      const mix = THREE.MathUtils.clamp(alert, 0, 1);
+      this.rimLight.color.copy(BASE_RIM_COLOR).lerp(ALERT_RIM_COLOR, mix);
+      this.rimLight.intensity = BASE_RIM_INTENSITY + 0.85 * Math.min(alert, 1.25);
+      if (this.keyLight) {
+        this.keyLight.intensity = BASE_KEY_INTENSITY * (1 - 0.12 * mix);
+      }
+    } else if (gold > 0) {
+      const mix = THREE.MathUtils.clamp(gold, 0, 1);
+      this.rimLight.color.copy(BASE_RIM_COLOR).lerp(GOLD_RIM_COLOR, mix);
+      this.rimLight.intensity = BASE_RIM_INTENSITY + 0.38 * mix;
+      if (this.keyLight) this.keyLight.intensity = BASE_KEY_INTENSITY;
+    } else {
+      this.rimLight.color.copy(BASE_RIM_COLOR);
+      this.rimLight.intensity = BASE_RIM_INTENSITY;
+      if (this.keyLight) this.keyLight.intensity = BASE_KEY_INTENSITY;
+    }
+  }
+
   private updateCamera(dt: number): void {
     const k = 1 - Math.exp(-9.0 * dt);
     this.orbitYaw = THREE.MathUtils.lerp(this.orbitYaw, this.targetOrbitYaw, k);
     this.orbitPitch = THREE.MathUtils.lerp(this.orbitPitch, this.targetOrbitPitch, k);
     this.zoomFactor = THREE.MathUtils.lerp(this.zoomFactor, this.targetZoomFactor, k);
 
+    const rk = 1 - Math.exp(-11.0 * dt);
+    this.camOffsetDist = THREE.MathUtils.lerp(this.camOffsetDist, this.targetCamOffsetDist, rk);
+    this.camOffsetY = THREE.MathUtils.lerp(this.camOffsetY, this.targetCamOffsetY, rk);
+    this.camOffsetYaw = THREE.MathUtils.lerp(this.camOffsetYaw, this.targetCamOffsetYaw, rk);
+
     const close = this.cameraPreset === "closeup";
     const full = this.cameraPreset === "full";
-    const targetY = close ? 1.433 : full ? 0.817 : 1.22;
-    const dist = (close ? 2.1 : full ? 4.8 : 3.3) * this.zoomFactor;
+    const targetY = (close ? 1.433 : full ? 0.817 : 1.22) + this.camOffsetY;
+    const baseDist = (close ? 2.1 : full ? 4.8 : 3.3) * this.zoomFactor;
+    const dist = Math.max(1.25, baseDist + this.camOffsetDist);
+    const effectiveYaw = this.orbitYaw + this.camOffsetYaw;
     const horizontal = Math.cos(this.orbitPitch) * dist;
     this.camera.position.set(
-      Math.sin(this.orbitYaw) * horizontal,
+      Math.sin(effectiveYaw) * horizontal,
       targetY + Math.sin(this.orbitPitch) * dist,
-      Math.cos(this.orbitYaw) * horizontal,
+      Math.cos(effectiveYaw) * horizontal,
     );
     this.camera.lookAt(0, targetY, 0);
   }
@@ -381,6 +539,7 @@ export class CharacterStage3D implements AvatarAdapter {
       const dt = THREE.MathUtils.clamp((now - this.lastFrameTime) / 1000, 0, 0.05);
       this.lastFrameTime = now;
       const elapsed = (now - this.startTime) / 1000;
+      this.elapsedTime = elapsed;
 
       // Natural randomized blinking every 2.4–5.4s
       if (elapsed >= this.nextBlinkAt) {
@@ -408,7 +567,13 @@ export class CharacterStage3D implements AvatarAdapter {
         this.tapImpulse = Math.max(0, this.tapImpulse - dt * 2.8);
       }
 
+      this.updateReactionTargets();
+      this.updateLighting(dt);
       this.updateCamera(dt);
+
+      const reaction = this.activeReaction
+        ? { cue: this.activeReaction.cue, elapsed: Math.max(0, elapsed - this.activeReaction.startedAt) }
+        : null;
 
       this.rig.update({
         emotion: this.emotion,
@@ -420,6 +585,7 @@ export class CharacterStage3D implements AvatarAdapter {
         isTomRepeating: this.isTomRepeating,
         isBlocked: this.isBlocked,
         tapImpulse: this.tapImpulse,
+        reaction,
         time: elapsed,
         dt,
       });
@@ -446,6 +612,8 @@ export class CharacterStage3D implements AvatarAdapter {
       renderer.domElement.remove();
       this.rig?.dispose();
       this.rig = undefined;
+      this.keyLight = undefined;
+      this.rimLight = undefined;
       // DirectionalLight.dispose also releases its shadow render targets.
       for (const light of this.scene.children) {
         if (light instanceof THREE.Light) light.dispose();

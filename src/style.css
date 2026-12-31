@@ -626,7 +626,7 @@ select:focus-visible {
   z-index: 19;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 4px 5px;
   border-radius: 999px;
   background: rgba(34, 8, 8, 0.74);
@@ -682,7 +682,7 @@ select:focus-visible {
 .tb-cam-btn {
   border: none;
   height: 32px;
-  padding: 0 9px;
+  padding: 0 7px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
@@ -691,8 +691,8 @@ select:focus-visible {
 }
 
 .stage-3d-toolbar svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -701,7 +701,7 @@ select:focus-visible {
 }
 
 .toolbar-accessories {
-  padding-left: 6px;
+  padding-left: 5px;
   border-left: 1px solid rgba(255, 224, 138, 0.25);
 }
 
@@ -725,10 +725,10 @@ select:focus-visible {
   color: #e4ccc1;
 }
 
-@container (max-width: 460px) {
+@container (max-width: 490px) {
   .toolbar-accessories span { display: none; }
   .stage-3d-toolbar { gap: 3px; }
-  .tb-cam-btn { padding: 0 7px; }
+  .tb-cam-btn { padding: 0 6px; }
 }
 
 @container (max-width: 340px) {

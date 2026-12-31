@@ -1,9 +1,16 @@
 import type { Emotion, TouchZone } from "../types";
 
 export type AvatarKind = "2d-sprite" | "2d-builder" | "3d-stylized" | "3d-import" | "3d-private";
-export type Accessory = "hat" | "glasses";
+export type Accessory = "hat" | "glasses" | "bag";
 export type Accessories = Record<Accessory, boolean>;
 export type CameraPreset = "full" | "half" | "closeup";
+export type ReactionCue =
+  | "callQianyi"
+  | "blocked"
+  | "milktea"
+  | "fortune"
+  | "pokeLeft"
+  | "pokeRight";
 
 export interface AvatarCallbacks {
   onTouchZone(zone: TouchZone, clientX: number, clientY: number): void;
@@ -13,6 +20,7 @@ export interface AvatarCallbacks {
 export interface AvatarCapabilities {
   orbitCamera: boolean;
   accessories: boolean;
+  availableAccessories?: readonly Accessory[];
   customUpload: boolean;
 }
 
@@ -26,6 +34,7 @@ export interface AvatarAdapter {
   setTomRepeating(active: boolean): void;
   setBlocked(blocked: boolean): void;
   triggerTapBounce(): void;
+  triggerReaction?(cue: ReactionCue): void;
   setAccessories?(values: Accessories): void;
   setCameraPreset?(preset: CameraPreset): void;
   resetOrbit?(): void;
