@@ -167,6 +167,7 @@ const riskHint = document.getElementById("risk-hint") as HTMLParagraphElement;
 const moodDisplayMobile = document.getElementById("mood-display-mobile") as HTMLSpanElement;
 const riskDisplayMobile = document.getElementById("risk-display-mobile") as HTMLSpanElement;
 const riskFillMobile = document.getElementById("risk-fill-mobile") as HTMLDivElement;
+const riskHintMobile = document.getElementById("risk-hint-mobile") as HTMLParagraphElement;
 
 const speechBubbleWrap = document.getElementById("speech-bubble-wrap") as HTMLDivElement;
 const speechTyping = document.getElementById("speech-typing") as HTMLSpanElement;
@@ -202,6 +203,8 @@ const btnResetUndo = document.getElementById("btn-reset-undo") as HTMLButtonElem
 const btnCloseDrawer = document.getElementById("btn-close-drawer") as HTMLButtonElement;
 const btnDrawerDesktop = document.getElementById("btn-drawer-desktop") as HTMLButtonElement;
 const btnDrawerMobile = document.getElementById("btn-drawer-mobile") as HTMLButtonElement;
+const drawerCountDesktop = document.getElementById("drawer-count-desktop") as HTMLSpanElement;
+const drawerCountMobile = document.getElementById("drawer-count-mobile") as HTMLSpanElement;
 const drawerBackdrop = document.getElementById("drawer-backdrop") as HTMLDivElement;
 
 const btnMuteDesktop = document.getElementById("btn-mute-desktop") as HTMLButtonElement;
@@ -426,11 +429,19 @@ function syncMeters(): void {
   riskFillMobile.style.width = `${persisted.blockRisk}%`;
   riskBarRole.setAttribute("aria-valuenow", String(persisted.blockRisk));
 
-  for (const el of [riskFillDesktop, riskFillMobile, riskDisplayDesktop, riskDisplayMobile]) {
+  for (const el of [
+    riskFillDesktop,
+    riskFillMobile,
+    riskDisplayDesktop,
+    riskDisplayMobile,
+    riskHintMobile,
+  ]) {
     el.classList.remove("warn", "danger");
     if (riskLevelClass) el.classList.add(riskLevelClass);
   }
-  riskHint.textContent = riskHintText(persisted.blockRisk);
+  const hintText = riskHintText(persisted.blockRisk);
+  riskHint.textContent = hintText;
+  riskHintMobile.textContent = hintText;
 
   stageManager.setBlocked(blocked);
   if (blocked) {
@@ -496,7 +507,11 @@ function syncTomUI(): void {
 }
 
 function syncDrawerUI(): void {
+  const isExpanded = !persisted.drawerCollapsed;
   appShell.classList.toggle("drawer-collapsed", persisted.drawerCollapsed);
+  btnDrawerDesktop.classList.toggle("is-active", isExpanded);
+  btnDrawerDesktop.setAttribute("aria-expanded", String(isExpanded));
+  btnDrawerDesktop.setAttribute("aria-pressed", String(isExpanded));
 }
 
 function hideResetBar(): void {
@@ -560,6 +575,11 @@ function renderChatList(): void {
   chatList.innerHTML = "";
   const interactiveCount = persisted.messages.filter((m) => m.role !== "system").length;
   chatCountLabel.textContent = `已互动 ${interactiveCount} 条`;
+  const countText = String(interactiveCount);
+  for (const badge of [drawerCountDesktop, drawerCountMobile]) {
+    badge.textContent = countText;
+    badge.classList.toggle("hidden", interactiveCount === 0);
+  }
 
   for (const msg of persisted.messages) {
     const row = document.createElement("div");
@@ -1208,6 +1228,9 @@ function setMobileDrawer(open: boolean): void {
   }
   appShell.classList.toggle("mobile-drawer-open", open);
   drawerBackdrop.classList.toggle("hidden", !open);
+  btnDrawerMobile.classList.toggle("is-active", open);
+  btnDrawerMobile.setAttribute("aria-expanded", String(open));
+  btnDrawerMobile.setAttribute("aria-pressed", String(open));
 }
 
 // ---------- Event Listeners ----------
