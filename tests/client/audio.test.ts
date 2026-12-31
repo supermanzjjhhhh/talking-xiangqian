@@ -271,9 +271,119 @@ describe("AudioEngine preferences, mute, pre-cloned clip fetch, and fallbacks", 
 
     engine.setPreferredVoice("browser");
     const onStart = vi.fn();
-    engine.speak("测试浏览器兜底语音", { onStart });
+    const onStateChange = vi.fn();
+    engine.speak("测试浏览器兜底语音", { onStart, onStateChange });
 
     expect(onStart).toHaveBeenCalledOnce();
     expect(speakMock).toHaveBeenCalledOnce();
+    expect(onStateChange).toHaveBeenCalledWith("playing", "browser");
+  });
+
+  it("emits loading then playing with X-TTS-Engine header from /api/tts", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "X-TTS-Engine": "edge-neural:zh-TW-HsiaoYuNeural" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    const states: Array<[string, string | undefined]> = [];
+    engine.speak("这是一句不在预蒸馏词表里的测试句。", {
+      onStateChange: (state, label) => states.push([state, label]),
+    });
+
+    await vi.waitFor(() =>
+      expect(states).toContainEqual(["playing", "edge-neural:zh-TW-HsiaoYuNeural"]),
+    );
+    expect(states[0]).toEqual(["loading", "api-tts"]);
+  });
+
+  it("emits fallback when /api/tts fails and silent visual-only when speechSynthesis is unavailable", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Case 1: speechSynthesis available -> fallback
+    const speakMock = vi.fn();
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: {
+        getVoices: () => [],
+        speak: speakMock,
+        cancel: vi.fn(),
+      },
+    });
+    vi.stubGlobal(
+      "SpeechSynthesisUtterance",
+      class {
+        text: string;
+        lang = "";
+        rate = 1;
+        pitch = 1;
+        voice: SpeechSynthesisVoice | null = null;
+        constructor(text: string) {
+          this.text = text;
+        }
+      },
+    );
+
+    const engine = new AudioEngine();
+    const fallbackStates: Array<[string, string | undefined]> = [];
+    engine.speak("测试动态合成失败降级浏览器语音。", {
+      onStateChange: (state, label) => fallbackStates.push([state, label]),
+    });
+
+    await vi.waitFor(() => expect(fallbackStates).toContainEqual(["fallback", "browser"]));
+    expect(fallbackStates[0]).toEqual(["loading", "api-tts"]);
+
+    // Case 2: speechSynthesis unavailable -> silent visual-only
+    delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis;
+    const silentStates: Array<[string, string | undefined]> = [];
+    engine.speak("测试无语音环境降级纯视觉口型。", {
+      onStateChange: (state, label) => silentStates.push([state, label]),
+    });
+
+    await vi.waitFor(() => expect(silentStates).toContainEqual(["silent", "visual-only"]));
+  });
+
+  it("supports temporary voiceOverride and ignoreMute preview without mutating engine state", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "X-TTS-Engine": "edge-neural:zh-CN-XiaoxiaoNeural" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    engine.setMuted(true);
+    engine.setPreferredVoice("auto");
+
+    engine.speak(
+      "试听一句测试。",
+      {},
+      { voiceOverride: "neural:zh-CN-XiaoxiaoNeural", ignoreMute: true },
+    );
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: "试听一句测试。",
+      emotion: "talk",
+      voice: "zh-CN-XiaoxiaoNeural",
+    });
+    expect(engine.isMuted()).toBe(true);
+    expect(engine.getPreferredVoice()).toBe("auto");
   });
 });

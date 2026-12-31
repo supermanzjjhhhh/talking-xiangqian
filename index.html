@@ -411,9 +411,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
       </div>
-      <p class="popover-desc" id="voice-popover-desc">前姐全量真声克隆（预蒸馏语录 + 自由聊天新句实时合成），云端晓雨自动兜底。</p>
+      <p class="popover-desc" id="voice-popover-desc">当前服务：已蒸馏 133 句前姐真声 + 云端晓雨自动兜底（未开启实时真声克隆）。</p>
       <select id="voice-select" class="voice-select" aria-label="选择语音声线"></select>
+      <p class="popover-hint">试听不会更改当前静音或已保存音色</p>
       <div class="popover-actions">
+        <button type="button" class="ghost-text-btn" id="btn-cancel-voice">取消</button>
         <button type="button" class="secondary-btn" id="btn-test-voice">试听一句</button>
         <button type="button" class="primary-btn" id="btn-save-voice">完成</button>
       </div>
