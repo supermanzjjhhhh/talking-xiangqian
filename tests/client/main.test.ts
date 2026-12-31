@@ -1,0 +1,309 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import personaClientPack from "../../src/data/persona_client_pack.json";
+import {
+  flushMicrotasks,
+  installJsdomPolyfills,
+  mountAppDom,
+  trackGlobalListeners,
+} from "./helpers";
+
+const STORAGE_KEY = "talking-xiangqian:v1";
+
+function createDefaultFetchMock() {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/private-avatar/status")) {
+      return new Response(JSON.stringify({ unlocked: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+}
+
+describe("client main state, persistence, codex, voice, and block recovery", () => {
+  let cleanupListeners: (() => void) | null = null;
+  let fetchMock: ReturnType<typeof createDefaultFetchMock>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    installJsdomPolyfills();
+    window.localStorage.clear();
+    mountAppDom();
+    cleanupListeners = trackGlobalListeners();
+    fetchMock = createDefaultFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    cleanupListeners?.();
+    cleanupListeners = null;
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+    window.localStorage.clear();
+  });
+
+  async function bootApp(): Promise<void> {
+    await import("../../src/main");
+    await flushMicrotasks();
+  }
+
+  it("loads defaults on empty or corrupt localStorage and persists initial greeting", async () => {
+    window.localStorage.setItem(STORAGE_KEY, "{not-valid-json");
+    await bootApp();
+
+    expect(document.getElementById("mood-display-desktop")!.textContent).toBe("😊 65");
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("15%");
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(true);
+
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.mood).toBe(65);
+    expect(saved.blockRisk).toBe(15);
+    expect(saved.messages).toHaveLength(2);
+    expect(saved.messages[1].content).toBe("别烦我，有话快说。");
+  });
+
+  it("clamps loaded mood/blockRisk, slices messages to 40, and restores persisted UI state", async () => {
+    const manyMessages = Array.from({ length: 45 }, (_, i) => ({
+      id: `m-${i}`,
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `消息 ${i}`,
+      timestamp: 1700000000000 + i * 1000,
+    }));
+
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 180,
+        blockRisk: -10,
+        messages: manyMessages,
+        muted: true,
+        voiceURI: "neural:zh-TW-HsiaoYuNeural",
+        tomMode: true,
+        drawerCollapsed: true,
+        lastRejectedMsg: "自定义拒收消息",
+        accessories: { hat: false, glasses: true },
+      }),
+    );
+
+    await bootApp();
+
+    expect(document.getElementById("mood-display-desktop")!.textContent).toBe("😆 100");
+    expect(document.getElementById("mood-bar-role")!.getAttribute("aria-valuenow")).toBe("100");
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("0%");
+    expect(document.getElementById("risk-bar-role")!.getAttribute("aria-valuenow")).toBe("0");
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+    expect(document.getElementById("tom-status-desktop")!.classList.contains("hidden")).toBe(false);
+    expect(document.getElementById("app")!.classList.contains("drawer-collapsed")).toBe(true);
+    expect(document.getElementById("chat-list")!.children).toHaveLength(40);
+    expect(document.getElementById("speech-text")!.textContent).toBe("消息 43");
+  });
+
+  it("updates mood/block risk, activates #block-overlay at 100% risk, and recovers via milk tea", async () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 50,
+        blockRisk: 85,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    await bootApp();
+
+    const blockOverlay = document.getElementById("block-overlay")!;
+    expect(blockOverlay.classList.contains("hidden")).toBe(true);
+
+    // Triggering "叫前姨" pushes risk from 85% to 100% and activates #block-overlay
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('[data-action="qianyi"]')!;
+    qianyiBtn.click();
+
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
+    expect(document.getElementById("risk-display-mobile")!.textContent).toBe("100%");
+    expect(document.getElementById("mood-display-desktop")!.textContent).toContain("🚫");
+    expect(blockOverlay.classList.contains("hidden")).toBe(false);
+    expect(document.getElementById("stage")!.classList.contains("is-blocked")).toBe(true);
+
+    // Sending a chat message while blocked appends a rejected user message without calling /api/chat
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    chatInput.value = "前姐我错了";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flushMicrotasks();
+
+    expect(document.getElementById("block-last-msg")!.textContent).toBe("前姐我错了");
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/api/chat")),
+    ).toBe(false);
+
+    // Clicking #btn-unblock recovers with milk tea: risk drops to 20%, mood increases, overlay hides
+    const savedBeforeUnblock = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    document.getElementById("btn-unblock")!.click();
+
+    const savedAfterUnblock = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(savedAfterUnblock.blockRisk).toBe(20);
+    expect(savedAfterUnblock.mood).toBeGreaterThan(savedBeforeUnblock.mood);
+    expect(blockOverlay.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("stage")!.classList.contains("is-blocked")).toBe(false);
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("20%");
+  });
+
+  it("resets mood, block risk, messages, and localStorage via #btn-reset", async () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 10,
+        blockRisk: 100,
+        messages: [
+          { id: "old-1", role: "user", content: "旧消息", timestamp: 1700000000000 },
+        ],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "被拉黑了",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    await bootApp();
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(false);
+
+    document.getElementById("btn-reset")!.click();
+
+    expect(document.getElementById("mood-display-desktop")!.textContent).toBe("😊 65");
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("15%");
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("speech-text")!.textContent).toBe("又重新开始了。你就是太闲。");
+
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.mood).toBe(65);
+    expect(saved.blockRisk).toBe(15);
+    expect(saved.lastRejectedMsg).toBe("前姨在干嘛呢？");
+    expect(saved.messages).toHaveLength(2);
+    expect(saved.messages[0].content).toBe("状态与对话已重置");
+  });
+
+  it("filters #codex-modal quotes by category tab and search input", async () => {
+    await bootApp();
+
+    const codexModal = document.getElementById("codex-modal")!;
+    const codexCount = document.getElementById("codex-count")!;
+    const codexTabs = document.getElementById("codex-tabs")!;
+    const codexGrid = document.getElementById("codex-grid")!;
+    const codexSearch = document.getElementById("codex-search") as HTMLInputElement;
+
+    expect(codexModal.classList.contains("hidden")).toBe(true);
+
+    document.querySelector<HTMLButtonElement>('[data-action="codex"]')!.click();
+    expect(codexModal.classList.contains("hidden")).toBe(false);
+
+    const totalQuotes = personaClientPack.iconicQuotes.length;
+    expect(codexCount.textContent).toBe(`(${totalQuotes})`);
+    expect(codexGrid.querySelectorAll(".quote-card")).toHaveLength(totalQuotes);
+
+    // Filter by category tab
+    const firstCategory = personaClientPack.iconicQuotes[0].category;
+    const expectedInCategory = personaClientPack.iconicQuotes.filter(
+      (q) => q.category === firstCategory,
+    ).length;
+    const categoryTab = Array.from(codexTabs.querySelectorAll<HTMLButtonElement>(".codex-tab")).find(
+      (btn) => btn.textContent === firstCategory,
+    )!;
+    categoryTab.click();
+
+    const activeCategoryTab = Array.from(
+      codexTabs.querySelectorAll<HTMLButtonElement>(".codex-tab"),
+    ).find((btn) => btn.textContent === firstCategory)!;
+    expect(activeCategoryTab.getAttribute("aria-selected")).toBe("true");
+    expect(codexGrid.querySelectorAll(".quote-card")).toHaveLength(expectedInCategory);
+    expect(codexCount.textContent).toBe(`(${expectedInCategory} / ${totalQuotes})`);
+
+    // Reset to "全部" and filter by keyword search
+    const allTab = Array.from(codexTabs.querySelectorAll<HTMLButtonElement>(".codex-tab")).find(
+      (btn) => btn.textContent === "全部",
+    )!;
+    allTab.click();
+
+    codexSearch.value = "奶茶";
+    codexSearch.dispatchEvent(new Event("input"));
+    const cardsAfterSearch = codexGrid.querySelectorAll(".quote-card");
+    expect(cardsAfterSearch.length).toBeGreaterThan(0);
+    expect(cardsAfterSearch.length).toBeLessThan(totalQuotes);
+
+    // Non-matching search shows empty state
+    codexSearch.value = "不可能存在的关键词xyz";
+    codexSearch.dispatchEvent(new Event("input"));
+    expect(codexGrid.querySelectorAll(".quote-card")).toHaveLength(0);
+    expect(codexGrid.querySelector(".codex-empty")!.textContent).toContain("没搜到相关名场面");
+
+    // Clicking a matching quote closes modal and updates speech bubble
+    codexSearch.value = "";
+    codexSearch.dispatchEvent(new Event("input"));
+    codexGrid.querySelector<HTMLButtonElement>(".quote-card")!.click();
+    expect(codexModal.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("speech-text")!.textContent).toBe(
+      personaClientPack.iconicQuotes[0].text,
+    );
+  });
+
+  it("persists #voice-popover selection, mute toggle, and repeat (tom) toggle", async () => {
+    await bootApp();
+
+    // Voice popover open, select neural voice, save
+    const voicePopover = document.getElementById("voice-popover")!;
+    const voiceSelect = document.getElementById("voice-select") as HTMLSelectElement;
+    document.getElementById("btn-voice-desktop")!.click();
+    expect(voicePopover.classList.contains("hidden")).toBe(false);
+    expect(voiceSelect.options.length).toBeGreaterThan(1);
+
+    voiceSelect.value = "neural:zh-CN-XiaoxiaoNeural";
+    document.getElementById("btn-save-voice")!.click();
+    expect(voicePopover.classList.contains("hidden")).toBe(true);
+
+    let saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.voiceURI).toBe("neural:zh-CN-XiaoxiaoNeural");
+
+    // Mute toggle
+    document.getElementById("btn-mute-desktop")!.click();
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+    expect(
+      document.querySelector("#btn-mute-desktop .icon-sound-on")!.classList.contains("hidden"),
+    ).toBe(true);
+    expect(
+      document.querySelector("#btn-mute-desktop .icon-sound-off")!.classList.contains("hidden"),
+    ).toBe(false);
+
+    saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.muted).toBe(true);
+
+    // Repeat (Talking Tom) toggle
+    const tomBtn = document.querySelector<HTMLButtonElement>('[data-action="tom"]')!;
+    tomBtn.click();
+    expect(tomBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(document.getElementById("tom-status-desktop")!.classList.contains("hidden")).toBe(false);
+    expect(document.getElementById("tom-stage-pill")!.classList.contains("hidden")).toBe(false);
+    expect(document.getElementById("btn-mic")!.classList.contains("is-tom")).toBe(true);
+
+    saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.tomMode).toBe(true);
+
+    // Toggle repeat back off
+    tomBtn.click();
+    expect(tomBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(document.getElementById("tom-status-desktop")!.classList.contains("hidden")).toBe(true);
+    saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.tomMode).toBe(false);
+  });
+});
