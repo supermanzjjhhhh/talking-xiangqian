@@ -18,6 +18,7 @@ export function initAmbientBokeh(container: HTMLElement, count = 14): void {
 }
 
 export const MAX_ACTIVE_PARTICLES = 48;
+export const MAX_SEASONAL_BURST_ELEMENTS = 30;
 
 function appendBoundedParticle(layer: HTMLElement, node: HTMLElement, lifetimeMs: number): void {
   while (layer.childElementCount >= MAX_ACTIVE_PARTICLES && layer.firstElementChild) {
@@ -25,6 +26,84 @@ function appendBoundedParticle(layer: HTMLElement, node: HTMLElement, lifetimeMs
   }
   layer.appendChild(node);
   window.setTimeout(() => node.remove(), lifetimeMs);
+}
+
+const FIREWORK_COLORS = ["#f5c542", "#fb7185", "#fde047", "#ff6b4a", "#fff3c4", "#f97316"];
+
+/**
+ * 轻量跨年烟花粒子特效，单次触发元素数不超过 30 个并自动销毁。
+ */
+export function spawnFireworkBurst(layer: HTMLElement, count = 24): void {
+  const actualCount = Math.min(
+    Math.max(0, Math.floor(count)),
+    MAX_SEASONAL_BURST_ELEMENTS,
+    MAX_ACTIVE_PARTICLES,
+  );
+  if (actualCount === 0) return;
+
+  const centers = [
+    { x: 28 + Math.random() * 16, y: 22 + Math.random() * 16 },
+    { x: 56 + Math.random() * 18, y: 18 + Math.random() * 18 },
+  ];
+
+  for (let i = 0; i < actualCount; i++) {
+    const center = centers[i % centers.length];
+    const localIdx = Math.floor(i / centers.length);
+    const perCenter = Math.max(1, Math.ceil(actualCount / centers.length));
+    const angle = (Math.PI * 2 * localIdx) / perCenter + (Math.random() - 0.5) * 0.25;
+    const dist = 48 + Math.random() * 72;
+    const delay = (i % centers.length) * 0.16 + Math.random() * 0.08;
+    const duration = 0.85 + Math.random() * 0.45;
+    const color = FIREWORK_COLORS[i % FIREWORK_COLORS.length];
+
+    const spark = document.createElement("span");
+    spark.className = "fx-firework";
+    spark.style.left = `${center.x.toFixed(1)}%`;
+    spark.style.top = `${center.y.toFixed(1)}%`;
+    spark.style.background = color;
+    spark.style.animationDelay = `${delay.toFixed(2)}s`;
+    spark.style.animationDuration = `${duration.toFixed(2)}s`;
+    spark.style.setProperty("--fw-dx", `${(Math.cos(angle) * dist).toFixed(1)}px`);
+    spark.style.setProperty("--fw-dy", `${(Math.sin(angle) * dist).toFixed(1)}px`);
+
+    appendBoundedParticle(layer, spark, (delay + duration) * 1000 + 180);
+  }
+}
+
+/**
+ * 轻量春节红包雨粒子特效，单次触发元素数不超过 30 个并自动销毁。
+ */
+export function spawnRedPacketRain(layer: HTMLElement, count = 18): void {
+  const actualCount = Math.min(
+    Math.max(0, Math.floor(count)),
+    MAX_SEASONAL_BURST_ELEMENTS,
+    MAX_ACTIVE_PARTICLES,
+  );
+  for (let i = 0; i < actualCount; i++) {
+    const packet = document.createElement("span");
+    packet.className = "fx-redpacket";
+    const width = 28 + Math.random() * 12;
+    const height = width * 1.28;
+    const x = 6 + Math.random() * 88;
+    const delay = Math.random() * 0.52;
+    const duration = 1.6 + Math.random() * 0.9;
+    const tilt = (Math.random() - 0.5) * 34;
+
+    packet.style.width = `${width.toFixed(0)}px`;
+    packet.style.height = `${height.toFixed(0)}px`;
+    packet.style.left = `${x.toFixed(1)}%`;
+    packet.style.animationDelay = `${delay.toFixed(2)}s`;
+    packet.style.animationDuration = `${duration.toFixed(2)}s`;
+    packet.style.setProperty("--tilt", `${tilt.toFixed(0)}deg`);
+    packet.innerHTML = `<svg viewBox="0 0 36 46" aria-hidden="true">
+      <rect x="2" y="2" width="32" height="42" rx="5" fill="#d92626" stroke="#f5c542" stroke-width="2"/>
+      <path d="M2 14 Q18 24 34 14" fill="none" stroke="#f5c542" stroke-width="1.8"/>
+      <circle cx="18" cy="19" r="6" fill="#f5c542"/>
+      <rect x="15.5" y="16.5" width="5" height="5" rx="0.8" fill="#c92e1e"/>
+    </svg>`;
+
+    appendBoundedParticle(layer, packet, (delay + duration) * 1000 + 200);
+  }
 }
 
 export function spawnCoinRain(layer: HTMLElement, count = 26): void {

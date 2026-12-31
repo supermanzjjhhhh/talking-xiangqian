@@ -19,6 +19,7 @@
     "src/main.ts",
     "src/audio.ts",
     "src/particles.ts",
+    "src/seasonal.ts",
     "src/types.ts",
     "src/voiceMatch.ts",
     "src/avatar/**/*.ts",

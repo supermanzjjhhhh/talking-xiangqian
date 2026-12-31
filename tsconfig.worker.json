@@ -17,8 +17,10 @@
   },
   "include": [
     "src/worker/**/*.ts",
+    "src/seasonal.ts",
     "src/types.ts",
     "tests/worker.test.ts",
+    "tests/seasonal.test.ts",
     "tests/privateAvatar.test.ts",
     "cloudflare.config.ts",
     "vite.config.ts",

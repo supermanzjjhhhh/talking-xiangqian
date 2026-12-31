@@ -9,6 +9,50 @@ export type ActionKey =
   | "unblock"
   | "tomRepeat";
 
+export type SeasonalFxKey =
+  | "coin"
+  | "milktea"
+  | "danger"
+  | "sparkle"
+  | "firework"
+  | "redpacket"
+  | "coin_redpacket";
+
+export interface SeasonalStarterReaction {
+  reactions: ReactionItem[];
+  fx?: SeasonalFxKey;
+  meta?: string;
+}
+
+export interface SeasonalKeywordRule {
+  id: string;
+  keywords: string[];
+  reactions: ReactionItem[];
+  fx?: SeasonalFxKey;
+  meta?: string;
+}
+
+export interface SeasonalPack {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  priority: number;
+  greetings: string[];
+  starterPrompts: string[];
+  starterReactions?: Record<string, SeasonalStarterReaction>;
+  keywordRules: SeasonalKeywordRule[];
+  blockEggMessages: string[];
+  boostKeywords: string[];
+  systemPromptAddon: string;
+}
+
+export interface SeasonalPacksConfig {
+  version: number;
+  timezone: "Asia/Shanghai";
+  packs: SeasonalPack[];
+}
+
 export interface CorpusSource {
   name: string;
   messages: number;

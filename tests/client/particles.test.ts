@@ -2,8 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_ACTIVE_PARTICLES,
+  MAX_SEASONAL_BURST_ELEMENTS,
   spawnCoinRain,
+  spawnFireworkBurst,
   spawnMilkTeaRain,
+  spawnRedPacketRain,
   spawnTapBurst,
 } from "../../src/particles";
 
@@ -55,6 +58,22 @@ describe("particles active node cap", () => {
     expect(layer.querySelectorAll(".fx-ripple").length).toBeGreaterThan(0);
 
     // After lifetimes elapse, all particles clean up cleanly
+    vi.advanceTimersByTime(5000);
+    expect(layer.childElementCount).toBe(0);
+  });
+
+  it("caps seasonal firework burst and red packet rain at <= 30 elements per trigger and cleans up", () => {
+    spawnFireworkBurst(layer, 50);
+    expect(layer.querySelectorAll(".fx-firework").length).toBe(MAX_SEASONAL_BURST_ELEMENTS);
+    expect(layer.childElementCount).toBeLessThanOrEqual(MAX_SEASONAL_BURST_ELEMENTS);
+
+    vi.advanceTimersByTime(5000);
+    expect(layer.childElementCount).toBe(0);
+
+    spawnRedPacketRain(layer, 50);
+    expect(layer.querySelectorAll(".fx-redpacket").length).toBe(MAX_SEASONAL_BURST_ELEMENTS);
+    expect(layer.childElementCount).toBeLessThanOrEqual(MAX_SEASONAL_BURST_ELEMENTS);
+
     vi.advanceTimersByTime(5000);
     expect(layer.childElementCount).toBe(0);
   });

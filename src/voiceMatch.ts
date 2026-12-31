@@ -18,39 +18,44 @@ export function normalizeForFuzzyKey(text: string): string {
   );
 }
 
-const fuzzyClipMap = new Map<string, string>();
-for (const [k, url] of Object.entries(voiceManifest.clips || {})) {
-  const fk = normalizeForFuzzyKey(k);
-  if (fk && !fuzzyClipMap.has(fk)) {
-    fuzzyClipMap.set(fk, url);
-  }
-}
-
-export function resolveStaticClipUrls(text: string): string[] | null {
-  const clean = normalizeForAudioKey(text);
-  if (!clean) return null;
-
-  const exact = voiceManifest.clips?.[clean];
-  if (exact) return [exact];
-
-  const fuzzyKey = normalizeForFuzzyKey(clean);
-  if (!fuzzyKey) return null;
-  const fuzzyHit = fuzzyClipMap.get(fuzzyKey);
-  if (fuzzyHit) return [fuzzyHit];
-
-  const parts = clean
-    .split(/[。！？?]+/)
-    .map((p) => normalizeForFuzzyKey(p))
-    .filter(Boolean);
-  if (parts.length >= 2 && parts.length <= 3) {
-    const urls: string[] = [];
-    for (const p of parts) {
-      const hit = fuzzyClipMap.get(p);
-      if (!hit) return null;
-      urls.push(hit);
+export function createStaticClipResolver(manifest: VoiceManifest): (text: string) => string[] | null {
+  const clips = manifest.clips || {};
+  const fuzzyClipMap = new Map<string, string>();
+  for (const [k, url] of Object.entries(clips)) {
+    const fk = normalizeForFuzzyKey(k);
+    if (fk && !fuzzyClipMap.has(fk)) {
+      fuzzyClipMap.set(fk, url);
     }
-    return urls;
   }
 
-  return null;
+  return function resolve(text: string): string[] | null {
+    const clean = normalizeForAudioKey(text);
+    if (!clean) return null;
+
+    const exact = clips[clean];
+    if (exact) return [exact];
+
+    const fuzzyKey = normalizeForFuzzyKey(clean);
+    if (!fuzzyKey) return null;
+    const fuzzyHit = fuzzyClipMap.get(fuzzyKey);
+    if (fuzzyHit) return [fuzzyHit];
+
+    const parts = clean
+      .split(/[。！？?]+/)
+      .map((p) => normalizeForFuzzyKey(p))
+      .filter(Boolean);
+    if (parts.length >= 2 && parts.length <= 3) {
+      const urls: string[] = [];
+      for (const p of parts) {
+        const hit = fuzzyClipMap.get(p);
+        if (!hit) return null;
+        urls.push(hit);
+      }
+      return urls;
+    }
+
+    return null;
+  };
 }
+
+export const resolveStaticClipUrls = createStaticClipResolver(voiceManifest);
