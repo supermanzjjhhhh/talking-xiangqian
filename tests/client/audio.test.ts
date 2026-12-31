@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AudioEngine, VOICE_PRESETS } from "../../src/audio";
+import { AudioEngine, SerialTtsQueue, splitTtsChunks, VOICE_PRESETS } from "../../src/audio";
 import {
+  createStaticClipResolver,
   normalizeForAudioKey,
   normalizeForFuzzyKey,
   resolveStaticClipUrls,
@@ -470,5 +471,338 @@ describe("AudioEngine preferences, mute, pre-cloned clip fetch, and fallbacks", 
     engine.playPhoneRing();
     engine.playPhoneHangup();
     expect(createOsc).not.toHaveBeenCalled();
+  });
+});
+
+describe("短句切分、串行预取队列、旧句取消与 xq3_ 前缀解析", () => {
+  beforeEach(() => {
+    installJsdomPolyfills();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("短句切分：短文本保持完整、多句按句末标点切分、超长分句按逗号切分并合并过短片段", () => {
+    // 短文本保持完整不切分
+    expect(splitTtsChunks("别烦我，等下我又拉黑。")).toEqual(["别烦我，等下我又拉黑。"]);
+    expect(splitTtsChunks("这是一句不在预蒸馏词表里的测试句。")).toEqual([
+      "这是一句不在预蒸馏词表里的测试句。",
+    ]);
+
+    // 多句按句末标点（。！？；）切分
+    expect(
+      splitTtsChunks(
+        "今天行情不错，顺手小赚了一点。不过别太上头，稳住心态最重要！明天继续麻袋装钱钱？先早点休息吧；",
+      ),
+    ).toEqual([
+      "今天行情不错，顺手小赚了一点。",
+      "不过别太上头，稳住心态最重要！",
+      "明天继续麻袋装钱钱？",
+      "先早点休息吧；",
+    ]);
+
+    // 超长单句在逗号处合理切分
+    expect(
+      splitTtsChunks("我刚吃完夜宵现在有点撑，本来打算早点洗澡睡觉的，结果又刷到群里在聊大盘。"),
+    ).toEqual([
+      "我刚吃完夜宵现在有点撑，",
+      "本来打算早点洗澡睡觉的，",
+      "结果又刷到群里在聊大盘。",
+    ]);
+
+    // 过短片段自动合并，避免切得过碎影响语调
+    expect(splitTtsChunks("嗯。好的。行吧。")).toEqual(["嗯。好的。行吧。"]);
+    expect(
+      splitTtsChunks("哎呀，本来打算早点洗澡睡觉的，结果又刷到群里在聊大盘。"),
+    ).toEqual(["哎呀，本来打算早点洗澡睡觉的，", "结果又刷到群里在聊大盘。"]);
+    expect(splitTtsChunks("   ")).toEqual([]);
+  });
+
+  it("串行预取队列：首句返回后立即播放并后台预取下一句，且同一时刻最多仅 1 个在途 /api/tts 请求", async () => {
+    const { ctx, sources } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const requestedTexts: string[] = [];
+    const resolvers: Array<() => void> = [];
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/tts") {
+        const body = JSON.parse(String(init?.body)) as { text: string };
+        requestedTexts.push(body.text);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        return new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            inFlight -= 1;
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          resolvers.push(() => {
+            inFlight -= 1;
+            resolve(
+              new Response(payload.slice(0), {
+                status: 200,
+                headers: { "X-TTS-Engine": "external-clone-hook" },
+              }),
+            );
+          });
+        });
+      }
+      return Promise.resolve(new Response(payload.slice(0), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const states: Array<[string, string | undefined]> = [];
+
+    const longReply =
+      "今天大盘走得挺稳的。咱们别急着追高，先稳住心态！晚点记得早点休息。";
+    engine.speak(longReply, {
+      onStart,
+      onEnd,
+      onStateChange: (s, label) => states.push([s, label]),
+    });
+
+    // 仅发出首句 /api/tts 请求，不并发请求第 2、3 句
+    await vi.waitFor(() => expect(requestedTexts).toHaveLength(1));
+    expect(requestedTexts[0]).toBe("今天大盘走得挺稳的。");
+    expect(maxInFlight).toBe(1);
+    expect(inFlight).toBe(1);
+    expect(onStart).not.toHaveBeenCalled();
+
+    // 首句合成返回：立即开始播放首句，同时后台预取第 2 句（仍满足 maxInFlight === 1）
+    resolvers[0]();
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(requestedTexts).toHaveLength(2));
+    expect(requestedTexts[1]).toBe("咱们别急着追高，先稳住心态！");
+    expect(maxInFlight).toBe(1);
+    expect(inFlight).toBe(1);
+
+    // 第 2 句在首句播放期间完成预取，此时不应提前发出第 3 句
+    resolvers[1]();
+    await flushMicrotasks();
+    expect(requestedTexts).toHaveLength(2);
+    expect(onEnd).not.toHaveBeenCalled();
+
+    // 首句播完后衔接播放第 2 句，并开始后台预取第 3 句
+    const firstSource = sources[sources.length - 1];
+    firstSource.onended?.();
+    await vi.waitFor(() => expect(requestedTexts).toHaveLength(3));
+    expect(requestedTexts[2]).toBe("晚点记得早点休息。");
+    expect(maxInFlight).toBe(1);
+
+    // 完成第 3 句合成并结束第 2、3 句播放
+    resolvers[2]();
+    await flushMicrotasks();
+    const secondSource = sources[sources.length - 1];
+    secondSource.onended?.();
+    await vi.waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(4));
+    const thirdSource = sources[sources.length - 1];
+    thirdSource.onended?.();
+
+    await vi.waitFor(() => expect(onEnd).toHaveBeenCalledTimes(1));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(maxInFlight).toBe(1);
+    expect(states[0]).toEqual(["loading", "api-tts"]);
+    expect(states).toContainEqual(["playing", "external-clone-hook"]);
+  });
+
+  it("混合句中命中静态预克隆语音包的短句直接走静态音频，不占用实时 /api/tts 队列", async () => {
+    const { ctx, sources } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchedUrls: string[] = [];
+    const ttsBodies: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      fetchedUrls.push(url);
+      if (url === "/api/tts") {
+        const body = JSON.parse(String(init?.body)) as { text: string };
+        ttsBodies.push(body.text);
+      }
+      return new Response(payload.slice(0), {
+        status: 200,
+        headers: { "X-TTS-Engine": "external-clone-hook" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [staticQuote, staticUrl] = Object.entries(voiceManifest.clips)[0];
+    const dynamicPart = "这句是完全动态生成的新回复内容。";
+    const mixedReply = `${staticQuote}${dynamicPart}`;
+
+    const engine = new AudioEngine();
+    const onEnd = vi.fn();
+    engine.speak(mixedReply, { onEnd });
+
+    // 首句直接请求静态音频，随后预取第 2 句动态音频
+    await vi.waitFor(() => expect(fetchedUrls).toContain(staticUrl));
+    await vi.waitFor(() => expect(ttsBodies).toEqual([dynamicPart]));
+
+    // 静态句播完后播放动态句
+    const firstSource = sources[sources.length - 1];
+    firstSource.onended?.();
+    await vi.waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(3));
+    const secondSource = sources[sources.length - 1];
+    secondSource.onended?.();
+
+    await vi.waitFor(() => expect(onEnd).toHaveBeenCalledTimes(1));
+    // 静态句绝不会发往 /api/tts
+    expect(ttsBodies).toEqual([dynamicPart]);
+  });
+
+  it("打断/新请求/静音时立即通过 AbortController 中止在途与排队旧句，并忽略旧回调", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const signals: AbortSignal[] = [];
+    const requestedTexts: string[] = [];
+    const pendingResolvers: Array<() => void> = [];
+    const payload = new Uint8Array(512).buffer;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/tts") {
+        const body = JSON.parse(String(init?.body)) as { text: string };
+        requestedTexts.push(body.text);
+        if (init?.signal) signals.push(init.signal);
+        return new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          pendingResolvers.push(() => {
+            resolve(
+              new Response(payload.slice(0), {
+                status: 200,
+                headers: { "X-TTS-Engine": "external-clone-hook" },
+              }),
+            );
+          });
+        });
+      }
+      return Promise.resolve(new Response(payload.slice(0), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    const oldStart = vi.fn();
+    const oldEnd = vi.fn();
+    const oldState = vi.fn();
+
+    // 第 1 轮长句开始请求首句
+    engine.speak("第一轮旧回复第一句内容。第一轮旧回复第二句内容。", {
+      onStart: oldStart,
+      onEnd: oldEnd,
+      onStateChange: oldState,
+    });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0].aborted).toBe(false);
+
+    // 发起第 2 轮新消息：立即中止第 1 轮在途请求，且第 1 轮第 2 句永不发出
+    const newStart = vi.fn();
+    engine.speak("第二轮新回复内容测试。", { onStart: newStart });
+
+    expect(signals[0].aborted).toBe(true);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    expect(requestedTexts).toEqual(["第一轮旧回复第一句内容。", "第二轮新回复内容测试。"]);
+
+    // 即使旧请求残留逻辑尝试触发，旧回调也必须被忽略
+    pendingResolvers[0]();
+    await flushMicrotasks();
+    expect(oldStart).not.toHaveBeenCalled();
+    expect(oldEnd).not.toHaveBeenCalled();
+
+    // 切换静音时立即中止第 2 轮在途请求
+    engine.setMuted(true);
+    expect(signals[1].aborted).toBe(true);
+    pendingResolvers[1]();
+    await flushMicrotasks();
+    expect(newStart).not.toHaveBeenCalled();
+  });
+
+  it("SerialTtsQueue 保证单并发执行且 cancelToken 会丢弃未发出的排队任务", async () => {
+    const queue = new SerialTtsQueue();
+    let active = 0;
+    let maxActive = 0;
+    const executed: string[] = [];
+    let releaseFirst: (() => void) | null = null;
+
+    const p1 = queue.enqueue(1, async (signal) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      executed.push("job1");
+      try {
+        await new Promise<void>((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+          releaseFirst = resolve;
+        });
+      } finally {
+        active -= 1;
+      }
+      return "r1";
+    });
+
+    const p2 = queue.enqueue(1, async () => {
+      executed.push("job2-should-be-dropped");
+      return "r2";
+    });
+
+    const p3 = queue.enqueue(2, async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      executed.push("job3");
+      active -= 1;
+      return "r3";
+    });
+
+    expect(queue.getInFlightCount()).toBe(1);
+    expect(queue.getPendingCount()).toBe(2);
+
+    // 取消 token=1：job1 被中止，job2 直接从队列移除永不执行，随后 job3 正常串行执行
+    const p1Expect = expect(p1).rejects.toThrow("tts_aborted");
+    const p2Expect = expect(p2).rejects.toThrow("tts_aborted");
+    queue.cancelToken(1);
+    await p1Expect;
+    await p2Expect;
+    await expect(p3).resolves.toBe("r3");
+
+    expect(executed).toEqual(["job1", "job3"]);
+    expect(maxActive).toBe(1);
+    expect(queue.getInFlightCount()).toBe(0);
+    expect(queue.getPendingCount()).toBe(0);
+    void releaseFirst;
+  });
+
+  it("运行时静态语音查找支持 xq3_ 新前缀与既有 xq2_ 前缀共存", () => {
+    const mergedManifest = {
+      ...voiceManifest,
+      clipCount: Object.keys(voiceManifest.clips).length + 1,
+      clips: {
+        ...voiceManifest.clips,
+        "今天行情挺稳的，先喝口奶茶。": "/audio/xq3_a1b2c3d4.mp3",
+      },
+    };
+    const resolve = createStaticClipResolver(mergedManifest);
+
+    // 新前缀精确与模糊命中
+    expect(resolve("今天行情挺稳的，先喝口奶茶。")).toEqual(["/audio/xq3_a1b2c3d4.mp3"]);
+    expect(resolve("今天行情挺稳的先喝口奶茶！")).toEqual(["/audio/xq3_a1b2c3d4.mp3"]);
+
+    // 既有 xq2_ 静态音频不受影响
+    const [legacyText, legacyUrl] = Object.entries(voiceManifest.clips)[0];
+    expect(resolve(legacyText)).toEqual([legacyUrl]);
+
+    // xq2_ + xq3_ 组合多句同样可解析
+    const combined = `${legacyText.replace(/[。！？]+$/, "")}。今天行情挺稳的，先喝口奶茶。`;
+    expect(resolve(combined)).toEqual([legacyUrl, "/audio/xq3_a1b2c3d4.mp3"]);
   });
 });

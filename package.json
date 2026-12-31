@@ -13,8 +13,9 @@
     "sync:private-assets": "node scripts/sync-private-assets.mjs",
     "clean:private-assets": "node scripts/sync-private-assets.mjs --clean",
     "verify:public-assets": "node scripts/check-public-assets.mjs --worktree",
+    "backfill:tts-pack": "node scripts/backfill-tts-pack.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
-    "test:assets": "node --test scripts/check-public-assets.test.mjs scripts/sync-private-assets.test.mjs",
+    "test:assets": "node --test scripts/check-public-assets.test.mjs scripts/sync-private-assets.test.mjs scripts/backfill-tts-pack.test.mjs",
     "test": "npm run test:assets && vitest run",
     "preview:e2e": "vite preview --mode e2e --host 127.0.0.1 --port 4173 --strictPort",
     "test:e2e": "playwright test"

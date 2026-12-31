@@ -2,13 +2,25 @@
 
 import type { Emotion } from "./types";
 import {
+  isTtsQueueAbortError,
+  SerialTtsQueue,
+  splitTtsChunks,
+  TtsQueueAbortError,
+} from "./ttsQueue";
+import {
   normalizeForAudioKey,
   normalizeForFuzzyKey,
   resolveStaticClipUrls,
   voiceManifest,
 } from "./voiceMatch";
 
-export { normalizeForAudioKey, normalizeForFuzzyKey, resolveStaticClipUrls };
+export {
+  normalizeForAudioKey,
+  normalizeForFuzzyKey,
+  resolveStaticClipUrls,
+  SerialTtsQueue,
+  splitTtsChunks,
+};
 
 export interface VoicePreset {
   id: string;
@@ -30,6 +42,7 @@ const VALID_PRESET_IDS = new Set(VOICE_PRESETS.map((p) => p.id));
 const MAX_BUFFER_CACHE = 48;
 const STATIC_CLIP_TIMEOUT_MS = 8000;
 const DYNAMIC_TTS_TIMEOUT_MS = 20000;
+const INTER_CHUNK_GAP_MS = 45;
 // Tiny valid 1-sample silent PCM WAV for pre-unlocking HTMLAudioElement inside a user gesture
 const SILENT_WAV_DATA_URI =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -74,6 +87,9 @@ export class AudioEngine {
   private activeHtmlAudioUrl: string | null = null;
   private activeAbort: AbortController | null = null;
   private speechFallbackTimer: number | null = null;
+  private interChunkTimer: number | null = null;
+  private activePlaybackAbortResolve: (() => void) | null = null;
+  private ttsQueue = new SerialTtsQueue();
   private isSpeaking = false;
   private speakSeq = 0;
   private audioCache = new Map<string, AudioBuffer>();
@@ -292,6 +308,17 @@ export class AudioEngine {
 
   stopSpeech(): void {
     this.speakSeq += 1;
+    // 立即中止在途及队列中待发出的实时 TTS 请求
+    this.ttsQueue.cancelAll();
+    if (this.interChunkTimer !== null) {
+      window.clearTimeout(this.interChunkTimer);
+      this.interChunkTimer = null;
+    }
+    if (this.activePlaybackAbortResolve) {
+      const resolveAbort = this.activePlaybackAbortResolve;
+      this.activePlaybackAbortResolve = null;
+      resolveAbort();
+    }
     if (this.activeAbort) {
       this.activeAbort.abort();
       this.activeAbort = null;
@@ -460,16 +487,50 @@ export class AudioEngine {
       this.runVisualOnlyPulse(cleanText, seq, callbacks);
       return;
     }
-    const cacheKey = staticClipUrl
-      ? `clip:${staticClipUrl}`
-      : `tts:${neuralVoice || "default"}:${emotion}:${cleanText}`;
 
+    // 整段直接命中单条静态预克隆语音时，直接播放静态音频，不进入实时 TTS 队列
+    if (staticClipUrl) {
+      await this.speakSingleStaticClip(
+        staticClipUrl,
+        cleanText,
+        seq,
+        callbacks,
+        options,
+        effectiveMuted,
+      );
+      return;
+    }
+
+    // 未整段命中静态包时，按短句切分并通过串行队列顺序预取与播放
+    const chunks = splitTtsChunks(cleanText);
+    if (chunks.length === 0) return;
+
+    await this.speakChunksSequentially(
+      chunks,
+      cleanText,
+      seq,
+      callbacks,
+      options,
+      emotion,
+      effectiveVoiceId,
+      neuralVoice,
+      effectiveMuted,
+    );
+  }
+
+  private async speakSingleStaticClip(
+    staticClipUrl: string,
+    cleanText: string,
+    seq: number,
+    callbacks: TtsCallbacks,
+    options: SpeakOptions,
+    effectiveMuted = this.muted,
+  ): Promise<void> {
+    const cacheKey = `clip:${staticClipUrl}`;
     const cached = this.getCachedBuffer(cacheKey);
     if (cached) {
       if (seq !== this.speakSeq) return;
-      const cachedEngine =
-        this.audioEngineCache.get(cacheKey) ||
-        (staticClipUrl ? "static-clip" : neuralVoice ? `edge-neural:${neuralVoice}` : "cloud-tts");
+      const cachedEngine = this.audioEngineCache.get(cacheKey) || "static-clip";
       await this.playAudioBufferWithFallback(
         cached,
         null,
@@ -482,42 +543,20 @@ export class AudioEngine {
       return;
     }
 
-    const loadingEngine = staticClipUrl
-      ? "static-clip"
-      : neuralVoice
-        ? `edge-neural:${neuralVoice}`
-        : "api-tts";
-    callbacks.onStateChange?.("loading", loadingEngine);
+    callbacks.onStateChange?.("loading", "static-clip");
 
     const controller = new AbortController();
     this.activeAbort = controller;
-    const timeoutMs = staticClipUrl ? STATIC_CLIP_TIMEOUT_MS : DYNAMIC_TTS_TIMEOUT_MS;
-    const fetchTimer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const fetchTimer = window.setTimeout(() => controller.abort(), STATIC_CLIP_TIMEOUT_MS);
 
     try {
-      const response = staticClipUrl
-        ? await fetch(staticClipUrl, { signal: controller.signal })
-        : await fetch("/api/tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              text: cleanText,
-              emotion,
-              ...(neuralVoice ? { voice: neuralVoice } : {}),
-            }),
-            signal: controller.signal,
-          });
+      const response = await fetch(staticClipUrl, { signal: controller.signal });
       window.clearTimeout(fetchTimer);
 
       if (seq !== this.speakSeq) return;
       if (!response.ok) {
         throw new Error(`tts_http_${response.status}`);
       }
-
-      const ttsEngine = staticClipUrl
-        ? "static-clip"
-        : response.headers.get("X-TTS-Engine")?.trim() ||
-          (neuralVoice ? `edge-neural:${neuralVoice}` : "cloud-tts");
 
       const arr = await response.arrayBuffer();
       if (seq !== this.speakSeq) return;
@@ -531,27 +570,26 @@ export class AudioEngine {
         try {
           const decoded = await ctx.decodeAudioData(arr.slice(0));
           if (seq !== this.speakSeq) return;
-          this.setCachedBuffer(cacheKey, decoded, ttsEngine);
+          this.setCachedBuffer(cacheKey, decoded, "static-clip");
           await this.playAudioBufferWithFallback(
             decoded,
             blob,
             cleanText,
             seq,
             callbacks,
-            ttsEngine,
+            "static-clip",
             effectiveMuted,
           );
           return;
         } catch {
-          // Fall through to HTMLAudioElement playback
+          // 静态解码失败时回退到 HTMLAudioElement 播放
         }
       }
 
-      this.playBlobWithHtmlAudio(blob, cleanText, seq, callbacks, ttsEngine, effectiveMuted);
+      this.playBlobWithHtmlAudio(blob, cleanText, seq, callbacks, "static-clip", effectiveMuted);
     } catch (err) {
       window.clearTimeout(fetchTimer);
       if (seq !== this.speakSeq) return;
-      // Only silently drop if aborted by a newer stopSpeech() call (not by our own timeout!)
       if (controller.signal.aborted && this.activeAbort !== controller) return;
       void err;
       this.speakWithBrowserSynthesis(
@@ -567,6 +605,468 @@ export class AudioEngine {
       if (this.activeAbort === controller) {
         this.activeAbort = null;
       }
+    }
+  }
+
+  private async prepareStaticChunk(
+    urls: string[],
+    chunkText: string,
+    seq: number,
+  ): Promise<{
+    buffer: AudioBuffer | null;
+    blob: Blob | null;
+    blobs: Blob[] | null;
+    engine: string;
+    text: string;
+  }> {
+    const ctx = this.getContext();
+    const controller = new AbortController();
+    this.activeAbort = controller;
+    const fetchTimer = window.setTimeout(() => controller.abort(), STATIC_CLIP_TIMEOUT_MS);
+
+    try {
+      const results = await Promise.all(
+        urls.map(async (url) => {
+          const cacheKey = `clip:${url}`;
+          const cached = this.getCachedBuffer(cacheKey);
+          if (cached) {
+            return { buffer: cached, blob: null as Blob | null };
+          }
+          const resp = await fetch(url, { signal: controller.signal });
+          if (!resp.ok) throw new Error(`clip_http_${resp.status}`);
+          const arr = await resp.arrayBuffer();
+          if (arr.byteLength < 256) throw new Error("clip_empty_payload");
+          const blob = new Blob([arr], { type: "audio/mpeg" });
+          if (ctx) {
+            try {
+              const decoded = await ctx.decodeAudioData(arr.slice(0));
+              this.setCachedBuffer(cacheKey, decoded, "static-clip");
+              return { buffer: decoded, blob };
+            } catch {
+              return { buffer: null as AudioBuffer | null, blob };
+            }
+          }
+          return { buffer: null as AudioBuffer | null, blob };
+        }),
+      );
+      window.clearTimeout(fetchTimer);
+      if (seq !== this.speakSeq) {
+        throw new TtsQueueAbortError();
+      }
+
+      if (ctx && results.every((r) => r.buffer !== null)) {
+        const buffers = results.map((r) => r.buffer as AudioBuffer);
+        const merged =
+          buffers.length === 1 ? buffers[0] : this.concatAudioBuffers(ctx, buffers, 0.08);
+        return {
+          buffer: merged,
+          blob: results.length === 1 ? results[0].blob : null,
+          blobs: null,
+          engine: "static-clip",
+          text: chunkText,
+        };
+      }
+
+      const blobs = results.map((r) => r.blob).filter((b): b is Blob => b !== null);
+      if (blobs.length === urls.length) {
+        return {
+          buffer: null,
+          blob: blobs.length === 1 ? blobs[0] : null,
+          blobs: blobs.length > 1 ? blobs : null,
+          engine: "static-clip",
+          text: chunkText,
+        };
+      }
+
+      throw new Error("static_chunk_decode_failed");
+    } finally {
+      window.clearTimeout(fetchTimer);
+      if (this.activeAbort === controller) {
+        this.activeAbort = null;
+      }
+    }
+  }
+
+  private async prepareDynamicChunk(
+    chunkText: string,
+    cacheKey: string,
+    seq: number,
+    emotion: Emotion,
+    neuralVoice?: string,
+  ): Promise<{
+    buffer: AudioBuffer | null;
+    blob: Blob | null;
+    blobs: Blob[] | null;
+    engine: string;
+    text: string;
+  }> {
+    const cached = this.getCachedBuffer(cacheKey);
+    if (cached) {
+      if (seq !== this.speakSeq) {
+        throw new TtsQueueAbortError();
+      }
+      const cachedEngine =
+        this.audioEngineCache.get(cacheKey) ||
+        (neuralVoice ? `edge-neural:${neuralVoice}` : "cloud-tts");
+      return {
+        buffer: cached,
+        blob: null,
+        blobs: null,
+        engine: cachedEngine,
+        text: chunkText,
+      };
+    }
+
+    // 严格串行进入实时 TTS 队列，避免并发打爆 Oracle 单锁 TTS
+    return this.ttsQueue.enqueue(
+      seq,
+      async (signal) => {
+        if (seq !== this.speakSeq) {
+          throw new TtsQueueAbortError();
+        }
+        const response = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: chunkText,
+            emotion,
+            ...(neuralVoice ? { voice: neuralVoice } : {}),
+          }),
+          signal,
+        });
+
+        if (seq !== this.speakSeq) {
+          throw new TtsQueueAbortError();
+        }
+        if (!response.ok) {
+          throw new Error(`tts_http_${response.status}`);
+        }
+
+        const ttsEngine =
+          response.headers.get("X-TTS-Engine")?.trim() ||
+          (neuralVoice ? `edge-neural:${neuralVoice}` : "cloud-tts");
+
+        const arr = await response.arrayBuffer();
+        if (seq !== this.speakSeq) {
+          throw new TtsQueueAbortError();
+        }
+        if (arr.byteLength < 256) {
+          throw new Error("tts_empty_payload");
+        }
+
+        const blob = new Blob([arr], { type: "audio/mpeg" });
+        const ctx = this.getContext();
+        if (ctx) {
+          try {
+            const decoded = await ctx.decodeAudioData(arr.slice(0));
+            if (seq !== this.speakSeq) {
+              throw new TtsQueueAbortError();
+            }
+            this.setCachedBuffer(cacheKey, decoded, ttsEngine);
+            return {
+              buffer: decoded,
+              blob,
+              blobs: null,
+              engine: ttsEngine,
+              text: chunkText,
+            };
+          } catch (decodeErr) {
+            if (isTtsQueueAbortError(decodeErr)) throw decodeErr;
+            // 解码失败时回退到 HTMLAudioElement 播放
+          }
+        }
+
+        return {
+          buffer: null,
+          blob,
+          blobs: null,
+          engine: ttsEngine,
+          text: chunkText,
+        };
+      },
+      { timeoutMs: DYNAMIC_TTS_TIMEOUT_MS },
+    );
+  }
+
+  private waitInterChunkGap(seq: number, ms = INTER_CHUNK_GAP_MS): Promise<boolean> {
+    if (seq !== this.speakSeq) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      this.interChunkTimer = window.setTimeout(() => {
+        this.interChunkTimer = null;
+        resolve(seq === this.speakSeq);
+      }, ms);
+    });
+  }
+
+  private async playPreparedChunk(
+    prepared: {
+      buffer: AudioBuffer | null;
+      blob: Blob | null;
+      blobs: Blob[] | null;
+      engine: string;
+      text: string;
+    },
+    seq: number,
+    callbacks: TtsCallbacks,
+    effectiveMuted: boolean,
+  ): Promise<"ended" | "aborted" | "play_failed"> {
+    if (seq !== this.speakSeq) return "aborted";
+
+    if (prepared.buffer) {
+      const ctx = this.getContext();
+      if (ctx && ctx.state === "suspended") {
+        await ctx.resume().catch(() => undefined);
+      }
+      if (seq !== this.speakSeq) return "aborted";
+      if (ctx && ctx.state === "running") {
+        return new Promise<"ended" | "aborted" | "play_failed">((resolve) => {
+          let settled = false;
+          const finish = (outcome: "ended" | "aborted" | "play_failed") => {
+            if (settled) return;
+            settled = true;
+            if (this.activePlaybackAbortResolve === abortHandler) {
+              this.activePlaybackAbortResolve = null;
+            }
+            resolve(outcome);
+          };
+          const abortHandler = () => finish("aborted");
+          this.activePlaybackAbortResolve = abortHandler;
+
+          this.playAudioBufferWithLipSync(
+            prepared.buffer!,
+            seq,
+            {
+              onStart: callbacks.onStart,
+              onMouthPulse: callbacks.onMouthPulse,
+              onStateChange: callbacks.onStateChange,
+              onEnd: () => finish(seq === this.speakSeq ? "ended" : "aborted"),
+            },
+            prepared.engine,
+            effectiveMuted,
+          );
+        });
+      }
+    }
+
+    if (prepared.blobs && prepared.blobs.length > 0) {
+      return new Promise<"ended" | "aborted" | "play_failed">((resolve) => {
+        let settled = false;
+        const finish = (outcome: "ended" | "aborted" | "play_failed") => {
+          if (settled) return;
+          settled = true;
+          if (this.activePlaybackAbortResolve === abortHandler) {
+            this.activePlaybackAbortResolve = null;
+          }
+          resolve(outcome);
+        };
+        const abortHandler = () => finish("aborted");
+        this.activePlaybackAbortResolve = abortHandler;
+
+        this.playBlobsSequentiallyWithHtmlAudio(
+          prepared.blobs!,
+          prepared.text,
+          seq,
+          {
+            onStart: callbacks.onStart,
+            onMouthPulse: callbacks.onMouthPulse,
+            onStateChange: callbacks.onStateChange,
+            onEnd: () => finish(seq === this.speakSeq ? "ended" : "aborted"),
+          },
+          prepared.engine,
+          effectiveMuted,
+          () => finish("play_failed"),
+        );
+      });
+    }
+
+    if (prepared.blob) {
+      return new Promise<"ended" | "aborted" | "play_failed">((resolve) => {
+        let settled = false;
+        const finish = (outcome: "ended" | "aborted" | "play_failed") => {
+          if (settled) return;
+          settled = true;
+          if (this.activePlaybackAbortResolve === abortHandler) {
+            this.activePlaybackAbortResolve = null;
+          }
+          resolve(outcome);
+        };
+        const abortHandler = () => finish("aborted");
+        this.activePlaybackAbortResolve = abortHandler;
+
+        this.playBlobWithHtmlAudio(
+          prepared.blob!,
+          prepared.text,
+          seq,
+          {
+            onStart: callbacks.onStart,
+            onMouthPulse: callbacks.onMouthPulse,
+            onStateChange: callbacks.onStateChange,
+            onEnd: () => finish(seq === this.speakSeq ? "ended" : "aborted"),
+          },
+          prepared.engine,
+          effectiveMuted,
+          () => finish("play_failed"),
+        );
+      });
+    }
+
+    return "play_failed";
+  }
+
+  private async speakChunksSequentially(
+    chunks: string[],
+    fullCleanText: string,
+    seq: number,
+    callbacks: TtsCallbacks,
+    options: SpeakOptions,
+    emotion: Emotion,
+    effectiveVoiceId: string,
+    neuralVoice: string | undefined,
+    effectiveMuted: boolean,
+  ): Promise<void> {
+    type ChunkPlan =
+      | { kind: "static"; text: string; urls: string[] }
+      | { kind: "dynamic"; text: string; cacheKey: string };
+
+    const plans: ChunkPlan[] = chunks.map((chunkText) => {
+      // 若短句已命中静态预克隆语音包，直接走静态音频，不占用实时 TTS 队列
+      const chunkStaticUrls =
+        effectiveVoiceId === "auto" ? resolveStaticClipUrls(chunkText) : null;
+      if (chunkStaticUrls && chunkStaticUrls.length > 0) {
+        return { kind: "static", text: chunkText, urls: chunkStaticUrls };
+      }
+      return {
+        kind: "dynamic",
+        text: chunkText,
+        cacheKey: `tts:${neuralVoice || "default"}:${emotion}:${chunkText}`,
+      };
+    });
+
+    const isPlanCached = (plan: ChunkPlan): boolean =>
+      plan.kind === "static"
+        ? plan.urls.every((u) => this.audioCache.has(`clip:${u}`))
+        : this.audioCache.has(plan.cacheKey);
+
+    const preparePlan = (plan: ChunkPlan) =>
+      plan.kind === "static"
+        ? this.prepareStaticChunk(plan.urls, plan.text, seq)
+        : this.prepareDynamicChunk(plan.text, plan.cacheKey, seq, emotion, neuralVoice);
+
+    // 首句未命中本地缓存时，向 UI 通知进入语音合成加载态
+    if (!isPlanCached(plans[0])) {
+      const loadingEngine =
+        plans[0].kind === "static"
+          ? "static-clip"
+          : neuralVoice
+            ? `edge-neural:${neuralVoice}`
+            : "api-tts";
+      callbacks.onStateChange?.("loading", loadingEngine);
+    }
+
+    let hasStarted = false;
+    let currentPromise = preparePlan(plans[0]);
+
+    const fallbackRemaining = (startIdx: number) => {
+      if (seq !== this.speakSeq) return;
+      this.ttsQueue.cancelToken(seq);
+      const remaining =
+        startIdx === 0 ? fullCleanText : chunks.slice(startIdx).join("");
+      this.speakWithBrowserSynthesis(
+        remaining,
+        seq,
+        {
+          onStart: () => {
+            if (seq !== this.speakSeq) return;
+            if (!hasStarted) {
+              hasStarted = true;
+              callbacks.onStart?.();
+            }
+          },
+          onMouthPulse: (open, level) => {
+            if (seq !== this.speakSeq) return;
+            callbacks.onMouthPulse?.(open, level);
+          },
+          onStateChange: (state, engine) => {
+            if (seq !== this.speakSeq) return;
+            callbacks.onStateChange?.(state, engine);
+          },
+          onEnd: () => {
+            if (seq !== this.speakSeq) return;
+            callbacks.onEnd?.();
+          },
+        },
+        options.rate ?? 1.04,
+        options.pitch ?? 1.08,
+        true,
+      );
+    };
+
+    for (let i = 0; i < plans.length; i++) {
+      let prepared;
+      try {
+        prepared = await currentPromise;
+      } catch (err) {
+        if (seq !== this.speakSeq || isTtsQueueAbortError(err)) {
+          return;
+        }
+        fallbackRemaining(i);
+        return;
+      }
+
+      if (seq !== this.speakSeq) return;
+
+      // 当前句合成已完成，立即开始后台预取下一句（串行队列保证同一时刻至多 1 个在途实时请求）
+      const nextPromise = i + 1 < plans.length ? preparePlan(plans[i + 1]) : null;
+      if (nextPromise) {
+        // 避免在播放中被打断时出现未捕获的 Promise rejection
+        void nextPromise.catch(() => undefined);
+      }
+
+      const chunkCallbacks: TtsCallbacks = {
+        onStart: () => {
+          if (seq !== this.speakSeq) return;
+          if (!hasStarted) {
+            hasStarted = true;
+            callbacks.onStart?.();
+          }
+        },
+        onMouthPulse: (open, level) => {
+          if (seq !== this.speakSeq) return;
+          callbacks.onMouthPulse?.(open, level);
+        },
+        onStateChange: (state, engine) => {
+          if (seq !== this.speakSeq) return;
+          callbacks.onStateChange?.(state, engine);
+        },
+      };
+
+      const outcome = await this.playPreparedChunk(
+        prepared,
+        seq,
+        chunkCallbacks,
+        effectiveMuted,
+      );
+
+      if (seq !== this.speakSeq || outcome === "aborted") {
+        return;
+      }
+      if (outcome === "play_failed") {
+        fallbackRemaining(i);
+        return;
+      }
+
+      if (nextPromise) {
+        const shouldContinue = await this.waitInterChunkGap(seq);
+        if (!shouldContinue || seq !== this.speakSeq) {
+          return;
+        }
+        currentPromise = nextPromise;
+      }
+    }
+
+    if (seq === this.speakSeq) {
+      callbacks.onMouthPulse?.(false, 0);
+      callbacks.onEnd?.();
     }
   }
 
@@ -700,6 +1200,7 @@ export class AudioEngine {
     callbacks: TtsCallbacks,
     engine = "static-clip",
     effectiveMuted = this.muted,
+    onPlayError?: () => void,
   ): void {
     if (seq !== this.speakSeq || blobs.length === 0) return;
     let idx = 0;
@@ -711,7 +1212,7 @@ export class AudioEngine {
     this.activeHtmlAudio = el;
     this.isSpeaking = true;
 
-    const cleanup = () => {
+    const cleanup = (emitEnd = true) => {
       if (finished || seq !== this.speakSeq) return;
       finished = true;
       this.isSpeaking = false;
@@ -725,7 +1226,9 @@ export class AudioEngine {
         this.activeHtmlAudioUrl = null;
       }
       callbacks.onMouthPulse?.(false);
-      callbacks.onEnd?.();
+      if (emitEnd) {
+        callbacks.onEnd?.();
+      }
     };
 
     const playNext = () => {
@@ -750,11 +1253,16 @@ export class AudioEngine {
           cleanup();
         }
       };
-      el.onerror = cleanup;
+      el.onerror = () => cleanup();
       void el.play().catch(() => {
         if (seq !== this.speakSeq) return;
-        cleanup();
-        this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
+        if (onPlayError) {
+          cleanup(false);
+          onPlayError();
+        } else {
+          cleanup();
+          this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
+        }
       });
     };
 
@@ -872,6 +1380,7 @@ export class AudioEngine {
     callbacks: TtsCallbacks,
     engine = "cloud-tts",
     effectiveMuted = this.muted,
+    onPlayError?: () => void,
   ): void {
     if (seq !== this.speakSeq) return;
     const url = URL.createObjectURL(blob);
@@ -886,7 +1395,7 @@ export class AudioEngine {
 
     let open = true;
     let finished = false;
-    const finish = () => {
+    const finish = (emitEnd = true) => {
       if (finished || seq !== this.speakSeq) return;
       finished = true;
       this.isSpeaking = false;
@@ -900,7 +1409,9 @@ export class AudioEngine {
         this.activeHtmlAudioUrl = null;
       }
       callbacks.onMouthPulse?.(false);
-      callbacks.onEnd?.();
+      if (emitEnd) {
+        callbacks.onEnd?.();
+      }
     };
 
     callbacks.onStateChange?.("playing", engine);
@@ -912,12 +1423,17 @@ export class AudioEngine {
       callbacks.onMouthPulse?.(open);
     }, 135);
 
-    el.onended = finish;
-    el.onerror = finish;
+    el.onended = () => finish();
+    el.onerror = () => finish();
     void el.play().catch(() => {
       if (seq !== this.speakSeq) return;
-      finish();
-      this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
+      if (onPlayError) {
+        finish(false);
+        onPlayError();
+      } else {
+        finish();
+        this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
+      }
     });
   }
 

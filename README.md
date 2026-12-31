@@ -51,6 +51,19 @@ npm run typecheck  # Type-check app and worker tsconfigs
 npm test           # Run Vitest unit/contract tests
 npm run build      # Build client + worker bundle (cf build)
 npm run deploy     # Deploy to Cloudflare Workers (cf deploy)
+npm run backfill:tts-pack -- --input ./high-freq.jsonl --dry-run  # 高频回复静态语音回流预览（xq3_ 前缀）
+```
+
+### 高频自由对话静态语音回流（`xq3_` 前缀）
+
+为避免 `/audio/*` 响应头 `Cache-Control: immutable` 导致旧音频缓存冲突，定期将高频自由对话回复回流至静态预克隆语音包时，统一通过 `scripts/backfill-tts-pack.mjs` 生成 `xq3_` 前缀文件并写入 `src/data/voice_manifest.json`：
+
+```bash
+# 1. 干跑预览待回流高频句与生成的规范清单（不调用合成接口、不修改清单）
+npm run backfill:tts-pack -- --input ./logs/chat-hits.jsonl --min-count 3 --limit 30 --dry-run --plan-out ./tmp/backfill-plan.json
+
+# 2. 串行调用预克隆接口（需配置 TTS_CLONE_API_URL + TTS_CLONE_API_KEY）或指定 --api-tts-url 写入 public/audio/xq3_*.mp3 与 voice_manifest.json
+npm run backfill:tts-pack -- --input ./logs/chat-hits.jsonl --min-count 3 --limit 30
 ```
 
 ## Deployment Notes
