@@ -299,14 +299,46 @@
             </div>
           </div>
           <div class="chat-panel-tools">
-            <button type="button" class="icon-ghost-btn" id="btn-reset" aria-label="重置状态和聊天记录" title="重置对话">
+            <button
+              type="button"
+              class="reset-pill-btn"
+              id="btn-reset"
+              aria-label="重置状态和聊天记录"
+              aria-expanded="false"
+              aria-controls="chat-reset-bar"
+              title="重置对话"
+            >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>重置</span>
             </button>
             <button type="button" class="icon-ghost-btn" id="btn-close-drawer" aria-label="收起聊天记录" title="收起">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             </button>
           </div>
         </header>
+
+        <div
+          class="chat-reset-bar hidden"
+          id="chat-reset-bar"
+          data-mode="confirm"
+          role="region"
+          aria-label="重置对话确认"
+          aria-live="polite"
+        >
+          <div class="chat-reset-confirm" id="chat-reset-confirm-view">
+            <p class="chat-reset-text">清空全部聊天记录并重置状态？</p>
+            <div class="chat-reset-actions">
+              <button type="button" class="chat-reset-btn chat-reset-cancel" id="btn-reset-cancel">取消</button>
+              <button type="button" class="chat-reset-btn chat-reset-danger" id="btn-reset-confirm">确认重置</button>
+            </div>
+          </div>
+          <div class="chat-reset-undo hidden" id="chat-reset-undo-view">
+            <p class="chat-reset-text">已清空聊天记录与状态</p>
+            <div class="chat-reset-actions">
+              <button type="button" class="chat-reset-btn chat-reset-undo-btn" id="btn-reset-undo">撤销</button>
+            </div>
+          </div>
+        </div>
 
         <div class="chat-list" id="chat-list" role="log" aria-live="polite"></div>
 
