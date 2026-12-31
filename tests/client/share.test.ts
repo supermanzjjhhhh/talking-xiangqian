@@ -7,7 +7,7 @@ import {
   trackGlobalListeners,
 } from "./helpers";
 
-const STORAGE_KEY = "talking-xiangqian:v1";
+import { LEGACY_STORAGE_KEY, STORAGE_KEY } from "../../src/memoryProfile";
 
 function createDefaultFetchMock() {
   return vi.fn(async (input: RequestInfo | URL) => {
@@ -109,7 +109,7 @@ describe("分享卡片客户端集成：互动统计持久化与多触点预览�
 
   it("向后兼容旧版无 stats 存档，并在互动与拉黑/解封时递增持久化统计", async () => {
     window.localStorage.setItem(
-      STORAGE_KEY,
+      LEGACY_STORAGE_KEY,
       JSON.stringify({
         mood: 50,
         blockRisk: 85,

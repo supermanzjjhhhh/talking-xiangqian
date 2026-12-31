@@ -121,8 +121,8 @@ export class CharacterStage3D implements AvatarAdapter {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.60;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
+      // 关闭逐帧实时阴影贴图，避免高面数角色网格重复渲染，面部遮蔽与地面阴影由 portraitShading 与 addContactShadow 提供。
+      renderer.shadowMap.enabled = false;
       this.handleResize();
       this.setupEnvironment(renderer);
       signal.throwIfAborted();
@@ -194,24 +194,12 @@ export class CharacterStage3D implements AvatarAdapter {
     const hemi = new THREE.HemisphereLight(0xfff6ec, 0x6b3a30, 0.42);
     this.scene.add(hemi);
 
-    // Main angled soft key light to sculpt facial contours & fabric wrinkles
+    // 主方向光用于塑造面部立体感与衣物褶皱，关闭逐帧阴影投射以降低 GPU 负载
     const key = new THREE.DirectionalLight(0xfff5e8, BASE_KEY_INTENSITY);
     key.position.set(1.35, 2.25, 1.95);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.bias = -0.00015;
-    key.shadow.normalBias = 0.0012;
-    key.shadow.radius = 3;
-    key.shadow.intensity = 0.68;
-    key.shadow.camera.near = 0.5;
-    key.shadow.camera.far = 8;
+    key.castShadow = false;
     key.target.position.set(0, 0.88, 0);
     this.scene.add(key.target);
-    const d = 1;
-    key.shadow.camera.left = -d;
-    key.shadow.camera.right = d;
-    key.shadow.camera.top = d;
-    key.shadow.camera.bottom = -d;
     this.scene.add(key);
     this.keyLight = key;
 

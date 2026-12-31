@@ -149,4 +149,54 @@ test.describe("P1: Interactive props & Codex modal (#codex-modal)", () => {
 
     errors.assertNoErrors();
   });
+
+  test("tracks milktea and quote unlock progress in Impression Profile modal, persists across reload, and preserves archive on chat reset", async ({
+    page,
+  }) => {
+    const errors = attachErrorCollectors(page);
+    await mockSilentTts(page);
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-desktop").click();
+
+    // Send 1 milk tea + trigger 1 random quote
+    await page.locator('#action-grid-desktop [data-action="milktea"]').click();
+    await page.waitForTimeout(400);
+    await page.locator('#action-grid-desktop [data-action="quote"]').click();
+    await page.waitForTimeout(400);
+
+    // Open Impression Profile modal and verify stats
+    await page.locator("#btn-profile-desktop").click();
+    const profileModal = page.locator("#profile-modal");
+    await expect(profileModal).toBeVisible();
+    await expect(page.locator("#profile-stat-milktea")).toHaveText("1 杯");
+    await expect(page.locator("#profile-stat-quotes")).toContainText("1 /");
+    await expect(page.locator("#profile-impression-tags .profile-tag").first()).toBeVisible();
+
+    // Jump from Profile modal to Codex modal and verify unlock filter
+    await page.locator("#btn-profile-open-codex").click();
+    await expect(profileModal).toBeHidden();
+    await expect(page.locator("#codex-modal")).toBeVisible();
+    await expect(page.locator("#codex-progress-text")).toContainText("已点亮 1 /");
+
+    await page.locator('#codex-unlock-filters [data-unlock-filter="unlocked"]').click();
+    await expect(page.locator("#codex-grid .quote-card")).toHaveCount(1);
+    await expect(page.locator("#codex-grid .quote-card .quote-status-badge")).toHaveText("已点亮");
+
+    await page.locator("#btn-close-codex").click();
+    await expect(page.locator("#codex-modal")).toBeHidden();
+
+    // Reset chat conversation -> long-term profile stats remain intact
+    await page.locator("#btn-reset").click();
+    await page.locator("#btn-reset-confirm").click();
+
+    // Reload page and confirm persistence
+    await page.reload({ waitUntil: "networkidle" });
+    await page.locator("#btn-profile-desktop").click();
+    await expect(page.locator("#profile-stat-milktea")).toHaveText("1 杯");
+    await expect(page.locator("#profile-stat-quotes")).toContainText("1 /");
+    await page.locator("#btn-close-profile").click();
+
+    errors.assertNoErrors();
+  });
 });

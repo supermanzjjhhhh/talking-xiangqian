@@ -1,5 +1,6 @@
 // Web Audio SFX, cloned Xiangqian voice + neural TTS with real-amplitude lip-sync, 16kHz WAV recorder, and Talking Tom pitch-up repeat
 
+import { BurstThrottle, parseRetryAfterSec } from "./clientGuard";
 import type { Emotion } from "./types";
 import {
   normalizeForAudioKey,
@@ -41,6 +42,7 @@ export interface TtsCallbacks {
   onMouthPulse?: (open: boolean, level?: number) => void;
   onEnd?: () => void;
   onStateChange?: (state: TtsState, engine?: string) => void;
+  onRateLimit?: (retryAfterSec: number, message?: string) => void;
 }
 
 export interface SpeakOptions {
@@ -79,6 +81,17 @@ export class AudioEngine {
   private audioCache = new Map<string, AudioBuffer>();
   private prewarmInFlight = new Set<string>();
   private audioEngineCache = new Map<string, string>();
+  private sessionId: string | null = null;
+  // 动态 /api/tts 突发节流（10 秒内最多 5 次未命中本地缓存的云端合成请求，预克隆静态音频不受影响）
+  private dynamicTtsThrottle = new BurstThrottle(5, 10_000);
+
+  setSessionId(sessionId: string): void {
+    this.sessionId = sessionId.trim() || null;
+  }
+
+  resetDynamicTtsThrottle(): void {
+    this.dynamicTtsThrottle.reset();
+  }
 
   getContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -482,6 +495,28 @@ export class AudioEngine {
       return;
     }
 
+    // 动态 /api/tts 节流与服务端 429 冷却保护（预克隆静态音频直接走本地静态资源，不消耗配额）
+    if (!staticClipUrl) {
+      const guard = this.dynamicTtsThrottle.tryAcquire();
+      if (!guard.allowed) {
+        callbacks.onRateLimit?.(
+          guard.retryAfterSec,
+          guard.reason === "server_cooldown"
+            ? `语音合成太频繁，已切至兜底音色，请 ${guard.retryAfterSec} 秒后再试。`
+            : `语音播报点太快啦，已切至兜底音色，请 ${guard.retryAfterSec} 秒后再试。`,
+        );
+        this.speakWithBrowserSynthesis(
+          cleanText,
+          seq,
+          callbacks,
+          options.rate ?? 1.04,
+          options.pitch ?? 1.08,
+          true,
+        );
+        return;
+      }
+    }
+
     const loadingEngine = staticClipUrl
       ? "static-clip"
       : neuralVoice
@@ -495,11 +530,15 @@ export class AudioEngine {
     const fetchTimer = window.setTimeout(() => controller.abort(), timeoutMs);
 
     try {
+      const ttsHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (this.sessionId) {
+        ttsHeaders["X-Session-Id"] = this.sessionId;
+      }
       const response = staticClipUrl
         ? await fetch(staticClipUrl, { signal: controller.signal })
         : await fetch("/api/tts", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: ttsHeaders,
             body: JSON.stringify({
               text: cleanText,
               emotion,
@@ -511,6 +550,32 @@ export class AudioEngine {
 
       if (seq !== this.speakSeq) return;
       if (!response.ok) {
+        if (!staticClipUrl && response.status === 429) {
+          let bodyError: string | undefined;
+          let bodyRetryAfterSec: unknown;
+          try {
+            const errJson = (await response.json()) as {
+              error?: unknown;
+              retryAfterSec?: unknown;
+            };
+            if (typeof errJson.error === "string" && errJson.error.trim()) {
+              bodyError = errJson.error.trim();
+            }
+            bodyRetryAfterSec = errJson.retryAfterSec;
+          } catch {
+            // 非 JSON 响应体时忽略，仅使用 Retry-After 头
+          }
+          const retryAfterSec = parseRetryAfterSec(
+            response.headers.get("Retry-After"),
+            bodyRetryAfterSec,
+            5,
+          );
+          this.dynamicTtsThrottle.setCooldown(retryAfterSec);
+          callbacks.onRateLimit?.(
+            retryAfterSec,
+            bodyError || `语音合成太频繁，已切至兜底音色，请 ${retryAfterSec} 秒后再试。`,
+          );
+        }
         throw new Error(`tts_http_${response.status}`);
       }
 

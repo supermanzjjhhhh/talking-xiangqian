@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioEngine, VOICE_PRESETS } from "../../src/audio";
+import { parseRetryAfterSec, resolveVoiceSource } from "../../src/clientGuard";
 import {
   normalizeForAudioKey,
   normalizeForFuzzyKey,
@@ -471,4 +472,89 @@ describe("AudioEngine preferences, mute, pre-cloned clip fetch, and fallbacks", 
     engine.playPhoneHangup();
     expect(createOsc).not.toHaveBeenCalled();
   });
+
+  it("maps TTS states and engines to 预克隆真声 / 实时真声 / 兜底音色 via resolveVoiceSource", () => {
+    expect(resolveVoiceSource("playing", "static-clip")).toMatchObject({
+      kind: "precloned",
+      label: "预克隆真声",
+    });
+    expect(resolveVoiceSource("playing", "external-clone-hook")).toMatchObject({
+      kind: "live-clone",
+      label: "实时真声",
+    });
+    expect(resolveVoiceSource("playing", "clone")).toMatchObject({
+      kind: "live-clone",
+      label: "实时真声",
+    });
+    expect(resolveVoiceSource("playing", "edge-neural:zh-TW-HsiaoYuNeural")).toMatchObject({
+      kind: "fallback",
+      label: "兜底音色",
+    });
+    expect(resolveVoiceSource("playing", "browser")).toMatchObject({
+      kind: "fallback",
+      label: "兜底音色",
+    });
+    expect(resolveVoiceSource("fallback", "browser")).toMatchObject({
+      kind: "fallback",
+      label: "兜底音色",
+    });
+    expect(resolveVoiceSource("loading", "api-tts")).toBeNull();
+    expect(resolveVoiceSource("silent", "muted")).toBeNull();
+    expect(parseRetryAfterSec("7")).toBe(7);
+    expect(parseRetryAfterSec(null, 9, 5)).toBe(9);
+    expect(parseRetryAfterSec("invalid", undefined, 5)).toBe(5);
+  });
+
+  it("handles /api/tts HTTP 429 with cooldown and onRateLimit while keeping pre-cloned clips playable", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/tts")) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "语音合成太频繁，先歇几秒再播。", retryAfterSec: 6 }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": "6",
+            },
+          },
+        );
+      }
+      return new Response(payload, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    engine.setSessionId("xq_test_session_12345");
+    const onRateLimit = vi.fn();
+
+    // 第一次动态 TTS 遇到 429，回调 onRateLimit 并进入冷却期
+    engine.speak("这是一句触发服务端限流的动态句子一。", { onRateLimit });
+    await vi.waitFor(() => expect(onRateLimit).toHaveBeenCalledTimes(1));
+    expect(onRateLimit).toHaveBeenCalledWith(6, "语音合成太频繁，先歇几秒再播。");
+
+    const [, firstInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect((firstInit.headers as Record<string, string>)["X-Session-Id"]).toBe(
+      "xq_test_session_12345",
+    );
+
+    // 冷却期内再次请求动态 TTS，不再发起 /api/tts 网络请求，直接回调 onRateLimit 并降级
+    engine.speak("这是一句冷却期内的动态句子二。", { onRateLimit });
+    await vi.waitFor(() => expect(onRateLimit).toHaveBeenCalledTimes(2));
+    const ttsCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/api/tts"));
+    expect(ttsCalls).toHaveLength(1);
+
+    // 预克隆静态音频不受动态 TTS 冷却影响，仍可正常拉取播放
+    const [quoteText] = Object.entries(voiceManifest.clips)[0];
+    const staticStates: Array<[string, string | undefined]> = [];
+    engine.speak(quoteText, {
+      onStateChange: (state, label) => staticStates.push([state, label]),
+    });
+    await vi.waitFor(() => expect(staticStates).toContainEqual(["playing", "static-clip"]));
+  });
 });
+

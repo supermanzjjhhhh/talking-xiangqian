@@ -274,7 +274,7 @@ test.describe("P0: First-screen 2D light load & Private 3D auth/leak prevention"
     await expect(glassesBtn).toHaveAttribute("aria-pressed", "false");
 
     const savedAccessories = await page.evaluate(() => {
-      const raw = window.localStorage.getItem("talking-xiangqian:v1");
+      const raw = window.localStorage.getItem("talking-xiangqian:v2");
       return raw ? JSON.parse(raw).accessories : null;
     });
     expect(savedAccessories).toEqual({ hat: false, glasses: false, bag: true });
