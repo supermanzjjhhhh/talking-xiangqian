@@ -18,6 +18,7 @@ export class StageManager {
   get kind() { return this.active?.kind; }
   get capabilities() { return this.active?.capabilities; }
   get isSpeaking() { return this.speaking; }
+  get currentEmotion(): Emotion { return this.blocked ? "annoyed" : this.emotion; }
 
   async activate(next: AvatarAdapter): Promise<boolean> {
     if (this.active === next) return true;
@@ -81,6 +82,13 @@ export class StageManager {
   resetOrbit() { this.active?.resetOrbit?.(); }
   triggerTapBounce() { this.active?.triggerTapBounce(); }
   triggerReaction(cue: ReactionCue) { this.active?.triggerReaction?.(cue); }
+  captureFrame(): CanvasImageSource | null {
+    try {
+      return this.active?.captureFrame?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   dispose() {
     this.generation++;

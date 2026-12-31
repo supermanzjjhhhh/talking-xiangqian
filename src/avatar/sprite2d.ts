@@ -43,6 +43,14 @@ export class Sprite2DAdapter implements AvatarAdapter {
     void this.box.offsetWidth;
     this.box.classList.add("tap-bounce");
   }
+  captureFrame(): CanvasImageSource | null {
+    const active =
+      this.sprites.find(img => img.classList.contains("is-active")) ??
+      this.sprites.find(img => img.dataset.sprite === (this.blocked ? "annoyed" : this.emotion)) ??
+      this.sprites[0];
+    if (!active || !active.complete || active.naturalWidth <= 0) return null;
+    return active;
+  }
   dispose() {
     this.events?.abort();
     this.box?.classList.remove("tap-bounce");
