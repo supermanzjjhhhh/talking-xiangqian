@@ -1553,5 +1553,54 @@
     "前姨你在摸鱼吗？",
     "我是不是你最好的群友？",
     "现在冲进去能吃肉吗？"
-  ]
+  ],
+  "timeGreetings": {
+    "early_morning": [
+      { "text": "起这么早，你是去搬砖还是去赶集。", "emotion": "idle" },
+      { "text": "眼皮还没完全睁开，有话快说。", "emotion": "idle" },
+      { "text": "早。今天别乱折腾，先干正事。", "emotion": "talk" }
+    ],
+    "trading": [
+      { "text": "开盘了别烦我，盯盘呢。", "emotion": "talk" },
+      { "text": "盘中少艾特我，影响我发大财。", "emotion": "annoyed" },
+      { "text": "大盘绿不绿我不知道，反正你挺闲的。", "emotion": "talk" }
+    ],
+    "lunch": [
+      { "text": "中午吃啥，别又凑合吃外卖。", "emotion": "talk" },
+      { "text": "休市了，先去干饭，下午再说。", "emotion": "idle" },
+      { "text": "午休时间，不点杯奶茶说不过去吧。", "emotion": "laugh" }
+    ],
+    "after_hours": [
+      { "text": "收盘了。今天赚了还是又当慈善家了。", "emotion": "talk" },
+      { "text": "东边不亮西边亮，下班就别想工作的事了。", "emotion": "talk" },
+      { "text": "晚上吃点好的，火锅还是肠粉。", "emotion": "laugh" }
+    ],
+    "late_night": [
+      { "text": "这个点还不睡，眼皮不打架吗。", "emotion": "idle" },
+      { "text": "早点洗澡睡觉了。熬夜又不会发财。", "emotion": "idle" },
+      { "text": "大半夜的嘴又馋了，忍住，去睡觉。", "emotion": "talk" }
+    ]
+  },
+  "timeIdleChatter": {
+    "early_morning": [
+      { "text": "一大早就盯着我看，不上班吗。", "emotion": "idle" },
+      { "text": "喝口水醒醒神，别发呆了。", "emotion": "talk" }
+    ],
+    "trading": [
+      { "text": "看盘呢，没事别瞎戳。", "emotion": "talk" },
+      { "text": "蚊子腿也是肉，稳住别乱追。", "emotion": "talk" }
+    ],
+    "lunch": [
+      { "text": "吃完午饭顺手歇会儿，别硬撑。", "emotion": "idle" },
+      { "text": "下午还要搬砖，这会儿先别卷了。", "emotion": "talk" }
+    ],
+    "after_hours": [
+      { "text": "忙完一天了，放空一下挺好。", "emotion": "idle" },
+      { "text": "没事干就翻翻名场面图鉴，别光盯着我。", "emotion": "talk" }
+    ],
+    "late_night": [
+      { "text": "还在刷手机，明天起不来别怪我。", "emotion": "idle" },
+      { "text": "早点洗澡睡觉了。", "emotion": "idle" }
+    ]
+  }
 }
