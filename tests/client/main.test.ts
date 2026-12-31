@@ -30,6 +30,8 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-15T12:00:00+08:00"));
+    window.history.replaceState({}, "", "/");
     installJsdomPolyfills();
     window.localStorage.clear();
     mountAppDom();
@@ -1123,5 +1125,81 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     document.getElementById("btn-reset-confirm")!.click();
     expect(speechMeta.classList.contains("hidden")).toBe(true);
     expect(speechMeta.dataset.ttsState).toBeUndefined();
+  });
+
+  it("activates New Year 2027 seasonal pack on 2026-12-31 with greeting, starter chips, firework fx, and local instant reply", async () => {
+    vi.setSystemTime(new Date("2026-12-31T10:00:00+08:00"));
+    await bootApp();
+
+    expect(document.getElementById("app")!.dataset.seasonalPack).toBe("new-year-2027");
+    const greeting = document.getElementById("speech-text")!.textContent ?? "";
+    expect(greeting).not.toBe("别烦我，有话快说。");
+
+    const chips = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip"),
+    );
+    expect(chips.slice(0, 3).map((c) => c.textContent)).toEqual([
+      "帮我列个年底拉黑清人名单",
+      "抽一支2027毒舌年度签",
+      "跨年倒计时祝我发大财",
+    ]);
+    expect(chips[0].classList.contains("is-seasonal")).toBe(true);
+
+    // 点击「抽一支2027毒舌年度签」本地秒回并触发烟花特效，不请求 /api/chat
+    chips[1].click();
+    vi.advanceTimersByTime(160);
+    await flushMicrotasks();
+
+    const apiChatCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/chat"));
+    expect(apiChatCalls).toHaveLength(0);
+    expect(document.getElementById("fx-layer")!.querySelectorAll(".fx-firework").length).toBeGreaterThan(0);
+    expect(document.getElementById("speech-meta")!.textContent).toContain("2027 毒舌年度签");
+  });
+
+  it("activates Spring Festival 2027 pack on 2027-02-10 with coin+redpacket fx and seasonal block egg notes", async () => {
+    window.history.replaceState({}, "", "/?seasonalDate=2027-02-10");
+    await bootApp();
+
+    expect(document.getElementById("app")!.dataset.seasonalPack).toBe("spring-festival-2027");
+    const chips = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip"),
+    );
+    expect(chips.slice(0, 3).map((c) => c.textContent)).toEqual([
+      "大年初五赛博迎财神",
+      "亲戚催婚帮我怼回去",
+      "2027羊年怎么薅羊毛",
+    ]);
+
+    // 点击「大年初五赛博迎财神」同步触发金币雨 + 红包雨
+    chips[0].click();
+    vi.advanceTimersByTime(160);
+    await flushMicrotasks();
+
+    const fxLayer = document.getElementById("fx-layer")!;
+    expect(fxLayer.querySelectorAll(".fx-coin").length).toBeGreaterThan(0);
+    expect(fxLayer.querySelectorAll(".fx-redpacket").length).toBeGreaterThan(0);
+    expect(fxLayer.querySelectorAll(".fx-coin").length + fxLayer.querySelectorAll(".fx-redpacket").length).toBeLessThanOrEqual(30);
+
+    // 触发拉黑后显示春节专属拒收文案
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="qianyi"]')!;
+    for (let i = 0; i < 6; i++) {
+      qianyiBtn.click();
+      vi.advanceTimersByTime(360);
+    }
+    const blockNote = document.getElementById("block-egg-note")!.textContent ?? "";
+    expect(blockNote).toMatch(/春节|过年|初五|羊年/);
+  });
+
+  it("falls back cleanly to default greeting and starter prompts on non-holiday date 2027-01-05", async () => {
+    window.history.replaceState({}, "", "/?seasonalDate=2027-01-05");
+    await bootApp();
+
+    expect(document.getElementById("app")!.dataset.seasonalPack).toBeUndefined();
+    expect(document.getElementById("speech-text")!.textContent).toBe("别烦我，有话快说。");
+    const chips = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip"),
+    );
+    expect(chips.some((c) => c.classList.contains("is-seasonal"))).toBe(false);
+    expect(chips[0].textContent).toBe(personaClientPack.starterPrompts[0]);
   });
 });

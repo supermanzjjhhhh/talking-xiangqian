@@ -1,3 +1,4 @@
+import { parseSeasonalDateOverride } from "../seasonal";
 import { routePrivateAvatar } from "./privateAvatar";
 import type { ChatApiResponse, Emotion, HealthApiResponse, SttApiResponse } from "../types";
 import {
@@ -201,11 +202,21 @@ async function handleChat(
     );
   }
 
+  const reqUrl = new URL(request.url);
+  const allowSeasonalOverride =
+    reqUrl.hostname === "localhost" ||
+    reqUrl.hostname === "127.0.0.1" ||
+    reqUrl.hostname.endsWith(".test");
+  const seasonalDate = allowSeasonalOverride
+    ? parseSeasonalDateOverride(reqUrl.search)
+    : null;
+
   const messages = buildChatMessages(
     input.message,
     input.history,
     input.mood,
     input.blockRisk,
+    { seasonalDate },
   );
 
   let lastError: string | null = null;
@@ -218,7 +229,9 @@ async function handleChat(
     const promptMode = env.CHAT_CUSTOM_PROMPT_MODE?.trim().toLowerCase();
     const customMessages =
       promptMode === "sft"
-        ? buildCustomSftMessages(input.message, input.history, input.mood, input.blockRisk)
+        ? buildCustomSftMessages(input.message, input.history, input.mood, input.blockRisk, {
+            seasonalDate,
+          })
         : messages;
     const customStart = Date.now();
     const controller = new AbortController();
