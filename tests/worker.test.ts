@@ -593,6 +593,25 @@ describe("TTS helpers and /api/tts endpoint", () => {
     expect(raw).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
   });
 
+  it("comboRagePool, quickCallPool, and quickCallHangupPool all resolve to pre-cloned static clips", () => {
+    expect(personaClientPack.comboRagePool.length).toBeGreaterThanOrEqual(4);
+    expect(personaClientPack.quickCallPool.length).toBeGreaterThanOrEqual(12);
+    expect(personaClientPack.quickCallHangupPool.length).toBeGreaterThanOrEqual(3);
+    expect(personaClientPack.quickCallPrompts.length).toBeGreaterThanOrEqual(4);
+
+    for (const pool of [
+      personaClientPack.comboRagePool,
+      personaClientPack.quickCallPool,
+      personaClientPack.quickCallHangupPool,
+    ]) {
+      for (const item of pool) {
+        const urls = resolveStaticClipUrls(item.text);
+        expect(urls, `Missing static clip for "${item.text}"`).not.toBeNull();
+        expect(urls!.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it("persona_game_pack.json contains zero PII or local absolute paths", () => {
     const raw = JSON.stringify(personaGamePack);
     expect(raw).not.toMatch(/wxid_[a-z0-9_]+/i);

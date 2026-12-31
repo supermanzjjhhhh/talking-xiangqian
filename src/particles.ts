@@ -120,3 +120,71 @@ export function spawnTapBurst(
     appendBoundedParticle(layer, spark, 480);
   }
 }
+
+export const MAX_FLOATING_MEME_NODES = 18;
+
+export type MemeTone = "danger" | "fortune" | "milktea" | "neutral" | "rage";
+
+export interface FloatingMemeOptions {
+  comboCount?: number;
+  tone?: MemeTone;
+  isRage?: boolean;
+}
+
+export function spawnFloatingMemeText(
+  layer: HTMLElement,
+  clientX: number,
+  clientY: number,
+  text: string,
+  options: FloatingMemeOptions = {},
+): HTMLSpanElement {
+  const existing = layer.querySelectorAll(".fx-meme-text");
+  const overflow = existing.length - MAX_FLOATING_MEME_NODES + 1;
+  for (let i = 0; i < overflow; i++) {
+    existing[i]?.remove();
+  }
+
+  const rect = layer.getBoundingClientRect();
+  let x = clientX - rect.left;
+  let y = clientY - rect.top;
+  if (rect.width > 96) {
+    x = Math.max(52, Math.min(rect.width - 52, x));
+  }
+  if (rect.height > 100) {
+    y = Math.max(64, Math.min(rect.height - 44, y));
+  }
+
+  const comboCount = options.comboCount ?? 1;
+  const isRage = Boolean(options.isRage);
+  const tone: MemeTone = isRage ? "rage" : (options.tone ?? "neutral");
+
+  const node = document.createElement("span");
+  node.className = `fx-meme-text tone-${tone}`;
+  if (comboCount >= 3) {
+    node.classList.add("is-combo-boost");
+  }
+  if (isRage) {
+    node.classList.add("is-rage");
+  }
+  node.dataset.combo = String(comboCount);
+
+  const label = comboCount >= 3 ? `${text} x${comboCount}` : text;
+  node.textContent = label;
+
+  const driftX = (Math.random() - 0.5) * 28;
+  node.style.left = `${x.toFixed(1)}px`;
+  node.style.top = `${y.toFixed(1)}px`;
+  node.style.setProperty("--meme-dx", `${driftX.toFixed(1)}px`);
+
+  while (layer.childElementCount >= MAX_ACTIVE_PARTICLES && layer.firstElementChild) {
+    layer.firstElementChild.remove();
+  }
+  layer.appendChild(node);
+  const ttlMs = isRage ? 1350 : 1020;
+  window.setTimeout(() => node.remove(), ttlMs);
+  return node;
+}
+
+export function clearFloatingMemeTexts(layer: HTMLElement): void {
+  layer.querySelectorAll(".fx-meme-text").forEach((el) => el.remove());
+}

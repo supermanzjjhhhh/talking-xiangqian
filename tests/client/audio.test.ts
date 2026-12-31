@@ -386,4 +386,89 @@ describe("AudioEngine preferences, mute, pre-cloned clip fetch, and fallbacks", 
     expect(engine.isMuted()).toBe(true);
     expect(engine.getPreferredVoice()).toBe("auto");
   });
+
+  it("prewarms static clips into LRU cache and plays staticOnly without calling /api/tts", async () => {
+    const { ctx } = createFakeAudioContext();
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const payload = new Uint8Array(512).buffer;
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL) => new Response(payload, { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const engine = new AudioEngine();
+    // Even if user chose a neural voice, staticOnly must never hit /api/tts
+    engine.setPreferredVoice("neural:zh-TW-HsiaoYuNeural");
+
+    await engine.prewarmStaticClips(["想得美", "笑死。"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/tts"))).toBe(false);
+
+    // Playing prewarmed clip uses cached AudioBuffer with zero extra network calls
+    const onStart = vi.fn();
+    engine.speak("想得美", { onStart }, { staticOnly: true });
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Unknown text with staticOnly falls back to visual-only pulse, never /api/tts
+    vi.useFakeTimers();
+    const onUnknownStart = vi.fn();
+    engine.speak("绝对不存在于清单中的句子xyz", { onStart: onUnknownStart }, { staticOnly: true });
+    await flushMicrotasks();
+    expect(onUnknownStart).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/tts"))).toBe(false);
+  });
+
+  it("synthesizes combo tap, rage alarm, phone ring, and hangup SFX and stays silent when muted", () => {
+    const { ctx } = createFakeAudioContext();
+    const createOsc = vi.fn(() => ({
+      type: "sine",
+      frequency: {
+        setValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    }));
+    const createBiquadFilter = vi.fn(() => ({
+      type: "lowpass",
+      frequency: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+    }));
+    const createGain = vi.fn(() => ({
+      gain: {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+    }));
+    Object.assign(ctx, { createOscillator: createOsc, createBiquadFilter, createGain });
+    vi.stubGlobal("AudioContext", vi.fn(() => ctx));
+
+    const engine = new AudioEngine();
+    engine.playComboTap(1);
+    engine.playComboTap(4);
+    engine.playComboRageAlarm();
+    engine.playPhoneRing();
+    engine.playPhoneHangup();
+
+    expect(createOsc.mock.calls.length).toBeGreaterThanOrEqual(14);
+    const freq1 = createOsc.mock.results[0].value.frequency.setValueAtTime.mock.calls[0][0] as number;
+    const freq4 = createOsc.mock.results[1].value.frequency.setValueAtTime.mock.calls[0][0] as number;
+    expect(freq4).toBeGreaterThan(freq1);
+
+    // Muted state skips all synthesized SFX
+    createOsc.mockClear();
+    engine.setMuted(true);
+    engine.playComboTap(2);
+    engine.playComboRageAlarm();
+    engine.playPhoneRing();
+    engine.playPhoneHangup();
+    expect(createOsc).not.toHaveBeenCalled();
+  });
 });

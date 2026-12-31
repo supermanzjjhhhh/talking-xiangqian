@@ -93,6 +93,10 @@ export interface PersonaPack {
   starterReactions: Record<string, ReactionItem[]>;
   starterPrompts: string[];
   blockEggMessages: string[];
+  comboRagePool: ReactionItem[];
+  quickCallPool: ReactionItem[];
+  quickCallHangupPool: ReactionItem[];
+  quickCallPrompts: string[];
 }
 
 export interface PersonaClientPack {
@@ -107,6 +111,10 @@ export interface PersonaClientPack {
   starterReactions: Record<string, ReactionItem[]>;
   starterPrompts: string[];
   blockEggMessages: string[];
+  comboRagePool: ReactionItem[];
+  quickCallPool: ReactionItem[];
+  quickCallHangupPool: ReactionItem[];
+  quickCallPrompts: string[];
 }
 
 export interface ChatTurn {
