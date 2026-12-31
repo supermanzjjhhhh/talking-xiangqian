@@ -634,6 +634,57 @@ select:focus-visible {
   color: #9c3b1e;
 }
 
+.speech-voice-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.voice-source-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.speech-voice-source.is-precloned {
+  background: rgba(244, 197, 66, 0.16);
+  border: 1px solid rgba(180, 125, 16, 0.26);
+  color: #7c4d0f;
+}
+
+.speech-voice-source.is-precloned .voice-source-dot {
+  background: #d99b16;
+}
+
+.speech-voice-source.is-live-clone {
+  background: rgba(200, 44, 29, 0.1);
+  border: 1px solid rgba(180, 38, 25, 0.22);
+  color: #9c1b18;
+}
+
+.speech-voice-source.is-live-clone .voice-source-dot {
+  background: #c82c1d;
+}
+
+.speech-voice-source.is-fallback {
+  background: rgba(120, 92, 84, 0.1);
+  border: 1px solid rgba(120, 92, 84, 0.22);
+  color: #6e534b;
+}
+
+.speech-voice-source.is-fallback .voice-source-dot {
+  background: #8c6f66;
+}
+
 .tts-spinner {
   width: 10px;
   height: 10px;

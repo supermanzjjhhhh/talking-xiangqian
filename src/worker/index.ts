@@ -1,5 +1,11 @@
 import { parseSeasonalDateOverride } from "../seasonal";
 import { routePrivateAvatar } from "./privateAvatar";
+import {
+  checkRateLimit,
+  RATE_LIMIT_RULES,
+  type RateLimitResult,
+  type RateLimitRoute,
+} from "./rateLimit";
 import type { ChatApiResponse, Emotion, HealthApiResponse, SttApiResponse } from "../types";
 import {
   base64ToUint8,
@@ -107,7 +113,8 @@ function buildHeaders(request: Request, isJson = true): Headers {
       headers.set("Access-Control-Allow-Origin", origin);
       headers.set("Vary", "Origin");
       headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      headers.set("Access-Control-Allow-Headers", "Content-Type");
+      headers.set("Access-Control-Allow-Headers", "Content-Type, X-Session-Id");
+      headers.set("Access-Control-Expose-Headers", "Retry-After, X-TTS-Engine");
       headers.set("Access-Control-Max-Age", "600");
     }
   }
@@ -118,11 +125,51 @@ function jsonResponse(
   request: Request,
   data: unknown,
   status = 200,
+  extraHeaders?: Record<string, string>,
 ): Response {
+  const headers = buildHeaders(request, true);
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      headers.set(key, value);
+    }
+  }
   return new Response(JSON.stringify(data), {
     status,
-    headers: buildHeaders(request, true),
+    headers,
   });
+}
+
+function buildRateLimitedResponse(
+  request: Request,
+  route: RateLimitRoute,
+  result: RateLimitResult,
+  requestId: string,
+): Response {
+  const rule = RATE_LIMIT_RULES[route];
+  logJson("log", {
+    event: "rate_limited",
+    route,
+    dimension: result.dimension,
+    retryAfterSec: result.retryAfterSec,
+    limit: result.limit,
+    requestId,
+  });
+  return jsonResponse(
+    request,
+    {
+      ok: false,
+      error: rule.message,
+      retryAfterSec: result.retryAfterSec,
+      requestId,
+    },
+    429,
+    {
+      "Retry-After": String(result.retryAfterSec),
+      "X-RateLimit-Limit": String(result.limit),
+      "X-RateLimit-Remaining": "0",
+      "X-RateLimit-Reset": String(result.resetAtSec),
+    },
+  );
 }
 
 async function runWithTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -183,6 +230,10 @@ async function handleChat(
   env: Env,
   requestId: string,
 ): Promise<Response> {
+  const rateLimit = checkRateLimit("chat", request);
+  if (!rateLimit.allowed) {
+    return buildRateLimitedResponse(request, "chat", rateLimit, requestId);
+  }
   const startedAt = Date.now();
   let body: unknown;
   try {
@@ -400,6 +451,10 @@ async function handleStt(
   env: Env,
   requestId: string,
 ): Promise<Response> {
+  const rateLimit = checkRateLimit("stt", request);
+  if (!rateLimit.allowed) {
+    return buildRateLimitedResponse(request, "stt", rateLimit, requestId);
+  }
   const startedAt = Date.now();
   const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
 
@@ -541,6 +596,10 @@ async function handleTts(
   env: Env,
   requestId: string,
 ): Promise<Response> {
+  const rateLimit = checkRateLimit("tts", request);
+  if (!rateLimit.allowed) {
+    return buildRateLimitedResponse(request, "tts", rateLimit, requestId);
+  }
   const startedAt = Date.now();
   let body: unknown;
   try {

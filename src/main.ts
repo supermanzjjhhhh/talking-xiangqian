@@ -7,6 +7,13 @@ import {
 import { setupStage } from "./avatar/controls";
 import type { ReactionCue } from "./avatar/types";
 import { getBeijingDateInfo, getBeijingTimeContext } from "./beijingTime";
+import {
+  BurstThrottle,
+  getClientSessionId,
+  parseRetryAfterSec,
+  resolveVoiceSource,
+  type VoiceSourceInfo,
+} from "./clientGuard";
 import personaClientRaw from "./data/persona_client_pack.json";
 import {
   buildUserProfileSummary,
@@ -246,11 +253,18 @@ type InteractionPhase = "idle" | "chatting" | "stt" | "tom_playback";
 type CodexUnlockFilter = "all" | "unlocked" | "locked";
 
 const REACTION_COOLDOWN_MS = 350;
+const CHAT_DUPLICATE_DEBOUNCE_MS = 1500;
+const VOICE_PREVIEW_COOLDOWN_MS = 1200;
 const IDLE_CHATTER_DELAY_MS = 75_000;
+
+const clientSessionId = getClientSessionId();
+const chatThrottle = new BurstThrottle(3, 4000);
+const sttThrottle = new BurstThrottle(2, 4000);
 
 let interactionPhase: InteractionPhase = "idle";
 let chatSessionEpoch = 0;
 let isRecording = false;
+let isMicTransitioning = false;
 let activeMicSession: MicRecordingSession | null = null;
 let toastTimer: number | null = null;
 let emotionRevertTimer: number | null = null;
@@ -260,9 +274,13 @@ let activeCodexUnlockFilter: CodexUnlockFilter = "all";
 let codexQuery = "";
 const lastActionAtByKey = new Map<string, number>();
 const lastTouchAtByZone = new Map<TouchZone, number>();
+let lastChatSent = { text: "", at: 0 };
+let lastVoicePreview = { voiceId: "", at: 0 };
 let speakSeq = 0;
 let currentBubbleMeta: string | null = null;
 let currentTtsStatus: { state: TtsState; text: string } | null = null;
+let currentVoiceSource: VoiceSourceInfo | null = null;
+let currentTtsStateAttr: TtsState | null = null;
 let liveCloneEnabled: boolean | null = null;
 let healthFetchPromise: Promise<void> | null = null;
 let voicePopoverSnapshot: { voiceId: string; muted: boolean } | null = null;
@@ -388,6 +406,7 @@ function setInteractionPhase(nextPhase: InteractionPhase): void {
   syncInteractionLockUI();
 }
 
+audio.setSessionId(clientSessionId);
 audio.setMuted(persisted.muted);
 audio.setPreferredVoice(persisted.voiceURI);
 
@@ -423,10 +442,11 @@ function triggerDangerFlash(): void {
 }
 
 function renderSpeechMeta(): void {
-  if (!currentBubbleMeta && !currentTtsStatus) {
+  if (!currentBubbleMeta && !currentTtsStatus && !currentVoiceSource) {
     speechMeta.replaceChildren();
     speechMeta.classList.add("hidden");
     speechMeta.removeAttribute("data-tts-state");
+    speechMeta.removeAttribute("data-voice-source");
     return;
   }
 
@@ -436,6 +456,21 @@ function renderSpeechMeta(): void {
     metaSpan.className = "speech-meta-text";
     metaSpan.textContent = currentBubbleMeta;
     speechMeta.appendChild(metaSpan);
+  }
+  if (currentVoiceSource) {
+    const sourceBadge = document.createElement("span");
+    sourceBadge.className = `speech-voice-source is-${currentVoiceSource.kind}`;
+    sourceBadge.setAttribute("aria-label", currentVoiceSource.detail);
+    sourceBadge.title = currentVoiceSource.detail;
+    const dot = document.createElement("span");
+    dot.className = "voice-source-dot";
+    dot.setAttribute("aria-hidden", "true");
+    sourceBadge.appendChild(dot);
+    sourceBadge.appendChild(document.createTextNode(currentVoiceSource.label));
+    speechMeta.appendChild(sourceBadge);
+    speechMeta.dataset.voiceSource = currentVoiceSource.kind;
+  } else {
+    speechMeta.removeAttribute("data-voice-source");
   }
   if (currentTtsStatus) {
     const statusSpan = document.createElement("span");
@@ -448,7 +483,9 @@ function renderSpeechMeta(): void {
     }
     statusSpan.appendChild(document.createTextNode(currentTtsStatus.text));
     speechMeta.appendChild(statusSpan);
-    speechMeta.dataset.ttsState = currentTtsStatus.state;
+  }
+  if (currentTtsStateAttr) {
+    speechMeta.dataset.ttsState = currentTtsStateAttr;
   } else {
     speechMeta.removeAttribute("data-tts-state");
   }
@@ -459,6 +496,8 @@ function updateSpeechBubble(text: string, metaText?: string | null): void {
   speakSeq += 1;
   currentBubbleMeta = metaText ?? null;
   currentTtsStatus = null;
+  currentVoiceSource = null;
+  currentTtsStateAttr = null;
 
   speechTyping.classList.add("hidden");
   speechText.classList.remove("hidden");
@@ -474,6 +513,8 @@ function setTypingBubble(active: boolean): void {
   if (active) {
     speakSeq += 1;
     currentTtsStatus = null;
+    currentVoiceSource = null;
+    currentTtsStateAttr = null;
     speechText.classList.add("hidden");
     speechMeta.classList.add("hidden");
     speechTyping.classList.remove("hidden");
@@ -503,6 +544,8 @@ function speakWithLipSync(
   const mySeq = updateMeta ? ++speakSeq : speakSeq;
   if (updateMeta) {
     currentTtsStatus = null;
+    currentVoiceSource = null;
+    currentTtsStateAttr = null;
     renderSpeechMeta();
   }
   audio.speak(
@@ -515,23 +558,43 @@ function speakWithLipSync(
             if (mySeq !== speakSeq) return;
             if (state === "loading") {
               currentTtsStatus = { state: "loading", text: "语音合成中…" };
+              currentVoiceSource = null;
+              currentTtsStateAttr = "loading";
             } else if (state === "playing") {
               currentTtsStatus = null;
+              currentVoiceSource = resolveVoiceSource("playing", engine);
+              currentTtsStateAttr = "playing";
             } else if (state === "fallback") {
-              currentTtsStatus = { state: "fallback", text: "已降级浏览器语音" };
+              currentTtsStatus = null;
+              currentVoiceSource = resolveVoiceSource("fallback", engine);
+              currentTtsStateAttr = "fallback";
             } else if (state === "silent") {
-              currentTtsStatus =
-                engine === "visual-only"
-                  ? { state: "silent", text: "无声口型模式" }
-                  : null;
+              currentVoiceSource = null;
+              if (engine === "visual-only") {
+                currentTtsStatus = { state: "silent", text: "无声口型模式" };
+                currentTtsStateAttr = "silent";
+              } else {
+                currentTtsStatus = null;
+                currentTtsStateAttr = null;
+              }
             }
             renderSpeechMeta();
           }
         : undefined,
+      onRateLimit: (retryAfterSec, message) => {
+        if (updateMeta && mySeq !== speakSeq) return;
+        showToast(
+          message || `语音合成太频繁，已切至兜底音色，请 ${retryAfterSec} 秒后再试。`,
+          3000,
+        );
+      },
       onEnd: () => {
         endLipSync();
         if (updateMeta && mySeq === speakSeq && currentTtsStatus?.state === "loading") {
           currentTtsStatus = null;
+          if (!currentVoiceSource) {
+            currentTtsStateAttr = null;
+          }
           renderSpeechMeta();
         }
       },
@@ -1534,6 +1597,40 @@ async function sendChatMessage(
     }
   }
 
+  // 前端防连点与节流保护（仅约束真实 /api/chat 请求，不阻断本地快捷开场白与通话快问）
+  const now = Date.now();
+  if (
+    !retryMessage &&
+    lastChatSent.text === message &&
+    now - lastChatSent.at < CHAT_DUPLICATE_DEBOUNCE_MS
+  ) {
+    if (fromStt) {
+      setTypingBubble(false);
+      setInteractionPhase("idle");
+    }
+    showToast("刚刚已经发过啦，别连点哦。", 2200);
+    return;
+  }
+
+  const chatGuard = chatThrottle.tryAcquire(now);
+  if (!chatGuard.allowed) {
+    if (fromStt) {
+      setTypingBubble(false);
+      setInteractionPhase("idle");
+    }
+    if (!retryMessage && !chatInput.value.trim()) {
+      chatInput.value = message;
+    }
+    showToast(
+      chatGuard.reason === "server_cooldown"
+        ? `你发得太快啦，请 ${chatGuard.retryAfterSec} 秒后再聊。`
+        : `发送太快啦，请 ${chatGuard.retryAfterSec} 秒后再试。`,
+      2600,
+    );
+    return;
+  }
+  lastChatSent = { text: message, at: now };
+
   let userMsg: UiMessage;
   if (retryMessage) {
     retryMessage.status = "sending";
@@ -1559,13 +1656,19 @@ async function sendChatMessage(
     .slice(-11)
     .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
 
+  let isRateLimitedError = false;
+  let rateLimitedRetryAfterSec = 0;
+
   try {
     const chatApiUrl = seasonalDateOverride
       ? `/api/chat?seasonalDate=${encodeURIComponent(seasonalDateOverride)}`
       : "/api/chat";
     const res = await fetch(chatApiUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Session-Id": clientSessionId,
+      },
       body: JSON.stringify({
         message,
         history,
@@ -1576,7 +1679,22 @@ async function sendChatMessage(
       }),
     });
 
-    const data = (await res.json()) as Partial<ChatApiResponse> & { error?: string };
+    const data = (await res.json()) as Partial<ChatApiResponse> & {
+      error?: string;
+      retryAfterSec?: number;
+    };
+    if (res.status === 429) {
+      isRateLimitedError = true;
+      rateLimitedRetryAfterSec = parseRetryAfterSec(
+        res.headers.get("Retry-After"),
+        data.retryAfterSec,
+        5,
+      );
+      chatThrottle.setCooldown(rateLimitedRetryAfterSec);
+      throw new Error(
+        data.error || `你发得太快啦，请 ${rateLimitedRetryAfterSec} 秒后再聊。`,
+      );
+    }
     if (!res.ok || !data.ok || typeof data.reply !== "string") {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
@@ -1627,8 +1745,16 @@ async function sendChatMessage(
     }
     setTypingBubble(false);
     const errText = err instanceof Error ? err.message : "网络有点抖";
-    updateSpeechBubble("什么鬼，网络卡了，等下再说。", null);
-    showToast(`发送失败：${errText}`);
+    if (isRateLimitedError) {
+      updateSpeechBubble(
+        `别刷屏啦，歇 ${rateLimitedRetryAfterSec} 秒再聊。`,
+        "请求过于频繁",
+      );
+      showToast(errText, 3200);
+    } else {
+      updateSpeechBubble("什么鬼，网络卡了，等下再说。", null);
+      showToast(`发送失败：${errText}`);
+    }
   } finally {
     if (epoch === chatSessionEpoch) {
       setInteractionPhase("idle");
@@ -1659,9 +1785,10 @@ async function toggleMicRecording(): Promise<void> {
     cancelActiveMicRecording();
     return;
   }
-  if (isInteractionBusy()) return;
+  if (isInteractionBusy() || isMicTransitioning) return;
 
   if (isRecording && activeMicSession) {
+    isMicTransitioning = true;
     isRecording = false;
     btnMic.classList.remove("is-recording");
     micBars.classList.add("hidden");
@@ -1684,10 +1811,13 @@ async function toggleMicRecording(): Promise<void> {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "录音处理失败";
       showToast(msg);
+    } finally {
+      isMicTransitioning = false;
     }
     return;
   }
 
+  isMicTransitioning = true;
   try {
     audio.stopSpeech();
     audio.stopRepeatPlayback();
@@ -1725,6 +1855,8 @@ async function toggleMicRecording(): Promise<void> {
           ? err.message
           : "无法访问麦克风，可以先打字聊。";
     showToast(msg, 3200);
+  } finally {
+    isMicTransitioning = false;
   }
 }
 
@@ -1778,18 +1910,47 @@ async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
 async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
   if (persisted.blockRisk >= 100 || isInteractionBusy()) return;
 
+  const sttGuard = sttThrottle.tryAcquire();
+  if (!sttGuard.allowed) {
+    showToast(
+      `语音识别太频繁，请 ${sttGuard.retryAfterSec} 秒后再试，也可以先打字聊。`,
+      3000,
+    );
+    return;
+  }
+
   const epoch = chatSessionEpoch;
   setInteractionPhase("stt");
   setTypingBubble(true);
   speechTyping.firstElementChild!.textContent = "正在听清你说啥";
 
+  let isRateLimitedError = false;
+
   try {
     const res = await fetch("/api/stt", {
       method: "POST",
-      headers: { "Content-Type": "audio/wav" },
+      headers: {
+        "Content-Type": "audio/wav",
+        "X-Session-Id": clientSessionId,
+      },
       body: wavBlob,
     });
-    const data = (await res.json()) as Partial<SttApiResponse> & { error?: string };
+    const data = (await res.json()) as Partial<SttApiResponse> & {
+      error?: string;
+      retryAfterSec?: number;
+    };
+    if (res.status === 429) {
+      isRateLimitedError = true;
+      const retryAfterSec = parseRetryAfterSec(
+        res.headers.get("Retry-After"),
+        data.retryAfterSec,
+        5,
+      );
+      sttThrottle.setCooldown(retryAfterSec);
+      throw new Error(
+        data.error || `语音识别请求太频繁，请 ${retryAfterSec} 秒后再试。`,
+      );
+    }
     if (!res.ok || !data.ok) {
       throw new Error(data.error || "语音识别失败");
     }
@@ -1816,7 +1977,7 @@ async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
     setTypingBubble(false);
     setInteractionPhase("idle");
     const msg = err instanceof Error ? err.message : "语音识别暂时不可用";
-    showToast(`${msg}，可以先打字聊。`, 3200);
+    showToast(isRateLimitedError ? msg : `${msg}，可以先打字聊。`, 3200);
   }
 }
 
@@ -2118,8 +2279,18 @@ function bindEvents(): void {
   btnCloseVoice.addEventListener("click", () => toggleVoicePopover(false, true));
   btnCancelVoice?.addEventListener("click", () => toggleVoicePopover(false, true));
   btnTestVoice.addEventListener("click", () => {
+    const selectedVoice = voiceSelect.value;
+    const now = Date.now();
+    if (
+      lastVoicePreview.voiceId === selectedVoice &&
+      now - lastVoicePreview.at < VOICE_PREVIEW_COOLDOWN_MS
+    ) {
+      showToast("试听点太快啦，稍等一下再试。", 2000);
+      return;
+    }
+    lastVoicePreview = { voiceId: selectedVoice, at: now };
     speakWithLipSync("别烦我，有话快说。祝你发个大财。", "talk", {
-      voiceOverride: voiceSelect.value,
+      voiceOverride: selectedVoice,
       ignoreMute: true,
       updateMeta: false,
     });
@@ -2173,6 +2344,8 @@ function bindEvents(): void {
     chatSessionEpoch += 1;
     lastActionAtByKey.clear();
     lastTouchAtByZone.clear();
+    chatThrottle.clearBurst();
+    lastChatSent = { text: "", at: 0 };
     audio.stopSpeech();
     audio.stopRepeatPlayback();
     endLipSync();
