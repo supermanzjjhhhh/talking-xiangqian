@@ -4,6 +4,12 @@ import type { Accessories, Accessory, AvatarCallbacks, CameraPreset } from "./ty
 
 const api = "/api/private-avatar/";
 
+export function getStageHintText(orbitCamera: boolean): string {
+  return orbitCamera
+    ? "拖拽可 360° 旋转、滚轮缩放；点帽子、眼镜、T恤或小白鞋都有彩蛋。"
+    : "点帽子、眼镜、T恤或小白鞋都有彩蛋。";
+}
+
 async function session(signal: AbortSignal): Promise<URL | null> {
   const response = await fetch(api + "status", { cache: "no-store", signal });
   if (!response.ok) return null;
@@ -47,7 +53,10 @@ export function setupStage(
   let pending: AbortController | undefined;
   let checking: AbortController | undefined;
   const manager = new StageManager(stage, {
-    onTouchZone,
+    onTouchZone(zone, clientX, clientY) {
+      stage.classList.add("has-tapped-zone");
+      onTouchZone(zone, clientX, clientY);
+    },
     onContextLost() { fallback("图形上下文已丢失，已切回 2D"); },
   });
   manager.setAccessories(initial);
@@ -55,6 +64,10 @@ export function setupStage(
   function render() {
     const active = manager.kind === "3d-private";
     const capabilities = manager.capabilities;
+    const hintText = getStageHintText(Boolean(capabilities?.orbitCamera));
+    for (const hint of document.querySelectorAll<HTMLElement>("[data-stage-hint]")) {
+      hint.textContent = hintText;
+    }
     stage.classList.toggle("is-3d-mode", active);
     container.classList.toggle("is-hidden-3d", !active);
     container.setAttribute("aria-busy", String(!!pending));
