@@ -8,10 +8,13 @@ import { setupStage } from "./avatar/controls";
 import type { Accessories, ReactionCue } from "./avatar/types";
 import personaClientRaw from "./data/persona_client_pack.json";
 import {
+  clearFloatingMemeTexts,
   initAmbientBokeh,
   spawnCoinRain,
+  spawnFloatingMemeText,
   spawnMilkTeaRain,
   spawnTapBurst,
+  type MemeTone,
 } from "./particles";
 import {
   applyResetToState,
@@ -70,6 +73,17 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
+function normalizeLoadedMessages(raw: unknown): UiMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(-40).map((item) => {
+    const msg = item as UiMessage;
+    if (msg && msg.role === "user" && msg.status === "sending") {
+      return { ...msg, status: "failed" };
+    }
+    return msg;
+  });
+}
+
 function loadState(): PersistedState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -79,7 +93,7 @@ function loadState(): PersistedState {
       mood: typeof parsed.mood === "number" ? clamp(parsed.mood, 0, 100) : 65,
       blockRisk:
         typeof parsed.blockRisk === "number" ? clamp(parsed.blockRisk, 0, 100) : 15,
-      messages: Array.isArray(parsed.messages) ? parsed.messages.slice(-40) : [],
+      messages: normalizeLoadedMessages(parsed.messages),
       muted: Boolean(parsed.muted),
       voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
       tomMode: Boolean(parsed.tomMode),
@@ -179,6 +193,11 @@ const tomStatusDesktop = document.getElementById("tom-status-desktop") as HTMLSp
 const tomStagePill = document.getElementById("tom-stage-pill") as HTMLDivElement;
 const tomStageText = document.getElementById("tom-stage-text") as HTMLSpanElement;
 
+const callStatusDesktop = document.getElementById("call-status-desktop") as HTMLSpanElement;
+const callStagePill = document.getElementById("call-stage-pill") as HTMLDivElement;
+const callStageText = document.getElementById("call-stage-text") as HTMLSpanElement;
+const btnCallHangup = document.getElementById("btn-call-hangup") as HTMLButtonElement;
+
 const blockOverlay = document.getElementById("block-overlay") as HTMLDivElement;
 const blockLastMsg = document.getElementById("block-last-msg") as HTMLSpanElement;
 const blockEggNote = document.getElementById("block-egg-note") as HTMLParagraphElement;
@@ -191,6 +210,11 @@ const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
 const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
 const micBars = document.getElementById("mic-bars") as HTMLSpanElement;
 const micBarEls = Array.from(micBars.querySelectorAll("i"));
+
+const DEFAULT_CHAT_PLACEHOLDER =
+  chatInput.placeholder || "跟向前说点啥，或者点左边麦说话…";
+const BLOCKED_CHAT_PLACEHOLDER = "已拉黑，先递杯20块奶茶求放出来…";
+const CALL_CHAT_PLACEHOLDER = "通话中：点下方快问，或打字/按麦立即秒回…";
 
 const chatList = document.getElementById("chat-list") as HTMLDivElement;
 const chatCountLabel = document.getElementById("chat-count-label") as HTMLParagraphElement;
@@ -240,14 +264,21 @@ const stageManager = setupStage(stage, handleTouchZone, showToast, persisted.acc
   saveState(persisted);
 });
 
+type InteractionPhase = "idle" | "chatting" | "stt" | "tom_playback";
+
+const REACTION_COOLDOWN_MS = 350;
+
 const persona: PersonaClientPack = personaClientRaw as PersonaClientPack;
-let isBusy = false;
+let interactionPhase: InteractionPhase = "idle";
+let chatSessionEpoch = 0;
 let isRecording = false;
 let activeMicSession: MicRecordingSession | null = null;
 let toastTimer: number | null = null;
 let emotionRevertTimer: number | null = null;
 let activeCodexCategory = "全部";
 let codexQuery = "";
+const lastActionAtByKey = new Map<string, number>();
+const lastTouchAtByZone = new Map<TouchZone, number>();
 let speakSeq = 0;
 let currentBubbleMeta: string | null = null;
 let currentTtsStatus: { state: TtsState; text: string } | null = null;
@@ -256,6 +287,125 @@ let healthFetchPromise: Promise<void> | null = null;
 let voicePopoverSnapshot: { voiceId: string; muted: boolean } | null = null;
 let resetBarMode: "hidden" | "confirm" | "undo" = "hidden";
 const resetUndo = createResetUndoController(RESET_UNDO_TIMEOUT_MS);
+
+// Session-only in-memory combo & phone call states (never persisted to localStorage)
+const COMBO_WINDOW_MS = 1800;
+const COMBO_RAGE_THRESHOLD = 5;
+const COMBO_RAGE_COOLDOWN_MS = 3200;
+
+type ComboSource = TouchZone | "fortune" | "milktea" | "quote" | "qianyi";
+
+const MEME_TEXT_MAP: Record<ComboSource, { texts: string[]; tone: MemeTone }> = {
+  head: { texts: ["血压+1", "发型警告+1", "拉黑预警+5", "别摸头+1"], tone: "danger" },
+  face: { texts: ["血压+1", "拉黑预警+5", "冒昧+1", "手拿开+1"], tone: "danger" },
+  body: { texts: ["血压+1", "避嫌+1", "别晃了+1", "太闲+1"], tone: "neutral" },
+  feet: { texts: ["痒死了+1", "太闲+1", "踢人预警+5", "笑死+1"], tone: "neutral" },
+  fortune: { texts: ["财运+1", "收米+1", "盆满钵满", "暴富+1"], tone: "fortune" },
+  milktea: { texts: ["功德+1", "奶茶续命", "拉黑-15%", "识相+1"], tone: "milktea" },
+  qianyi: { texts: ["拉黑预警+5", "血压+10", "红牌警告", "作死+1"], tone: "danger" },
+  quote: { texts: ["名场面+1", "嘴毒+1", "笑死+1", "真实+1"], tone: "neutral" },
+};
+
+const comboState: {
+  lastTimestamp: number;
+  comboCount: number;
+  source: ComboSource | null;
+  cooldownUntil: number;
+  resetTimer: number | null;
+} = {
+  lastTimestamp: 0,
+  comboCount: 0,
+  source: null,
+  cooldownUntil: 0,
+  resetTimer: null,
+};
+
+const callState: {
+  active: boolean;
+  startedAt: number;
+  timerId: number | null;
+} = {
+  active: false,
+  startedAt: 0,
+  timerId: null,
+};
+
+function isInteractionBusy(): boolean {
+  return interactionPhase !== "idle";
+}
+
+function isCooldownActive<K>(tracker: Map<K, number>, key: K, cooldownMs = REACTION_COOLDOWN_MS): boolean {
+  const now = Date.now();
+  const prev = tracker.get(key);
+  if (prev !== undefined && now - prev < cooldownMs) {
+    return true;
+  }
+  tracker.set(key, now);
+  return false;
+}
+
+function syncInteractionLockUI(): void {
+  const blocked = persisted.blockRisk >= 100;
+  const busy = isInteractionBusy();
+  appShell.dataset.interactionPhase = interactionPhase;
+  appShell.classList.toggle("is-interaction-busy", busy);
+  stage.classList.toggle("is-interaction-busy", busy);
+  stage.setAttribute("aria-busy", String(busy));
+
+  chatForm.classList.toggle("is-blocked", blocked);
+  setControlDisabled(chatInput, blocked);
+  chatInput.placeholder = blocked
+    ? BLOCKED_CHAT_PLACEHOLDER
+    : callState.active
+      ? CALL_CHAT_PLACEHOLDER
+      : DEFAULT_CHAT_PLACEHOLDER;
+
+  setControlDisabled(btnSend, blocked || busy);
+  setControlDisabled(btnMic, blocked || busy);
+
+  document.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((btn) => {
+    const action = btn.dataset.action;
+    if (action === "milktea") {
+      const disableMilktea = !blocked && busy;
+      setControlDisabled(btn, disableMilktea);
+      btn.classList.toggle("is-busy-disabled", disableMilktea);
+      btn.classList.toggle("is-recovery", blocked);
+      return;
+    }
+    if (action === "codex") {
+      setControlDisabled(btn, blocked);
+      btn.classList.remove("is-busy-disabled");
+      return;
+    }
+    const disabled = blocked || busy;
+    setControlDisabled(btn, disabled);
+    btn.classList.toggle("is-busy-disabled", !blocked && busy);
+  });
+
+  starterRow.querySelectorAll<HTMLButtonElement>(".starter-chip").forEach((chip) => {
+    setControlDisabled(chip, blocked || busy);
+    chip.classList.toggle("is-busy-disabled", !blocked && busy);
+  });
+
+  stage.querySelectorAll<HTMLButtonElement>(".hit-zone[data-zone]").forEach((zoneBtn) => {
+    setControlDisabled(zoneBtn, busy);
+    zoneBtn.classList.toggle("is-busy-disabled", busy);
+  });
+
+  codexGrid.querySelectorAll<HTMLButtonElement>(".quote-card").forEach((card) => {
+    setControlDisabled(card, blocked || busy);
+    card.classList.toggle("is-busy-disabled", !blocked && busy);
+  });
+
+  chatList.querySelectorAll<HTMLButtonElement>(".msg-retry-btn").forEach((retryBtn) => {
+    setControlDisabled(retryBtn, blocked || busy);
+  });
+}
+
+function setInteractionPhase(nextPhase: InteractionPhase): void {
+  interactionPhase = nextPhase;
+  syncInteractionLockUI();
+}
 
 audio.setMuted(persisted.muted);
 audio.setPreferredVoice(persisted.voiceURI);
@@ -364,6 +514,7 @@ function speakWithLipSync(
     voiceOverride?: string;
     ignoreMute?: boolean;
     updateMeta?: boolean;
+    staticOnly?: boolean;
   },
 ): void {
   endLipSync();
@@ -408,8 +559,54 @@ function speakWithLipSync(
       emotion: baseEmotion,
       voiceOverride: options?.voiceOverride,
       ignoreMute: options?.ignoreMute,
+      staticOnly: options?.staticOnly,
     },
   );
+}
+
+function cancelActiveMicRecording(): void {
+  if (activeMicSession) {
+    const session = activeMicSession;
+    activeMicSession = null;
+    try {
+      session.cancel();
+    } catch {
+      // Ignore errors while aborting an active recording session
+    }
+  }
+  if (isRecording) {
+    isRecording = false;
+    btnMic.classList.remove("is-recording");
+    micBars.classList.add("hidden");
+    updateMicBars(0);
+  }
+}
+
+function setControlDisabled(
+  el: HTMLButtonElement | HTMLInputElement,
+  disabled: boolean,
+  ariaDisabled = disabled,
+): void {
+  el.disabled = disabled;
+  if (ariaDisabled) {
+    el.setAttribute("aria-disabled", "true");
+  } else {
+    el.removeAttribute("aria-disabled");
+  }
+}
+
+function syncBlockedControls(blocked: boolean): void {
+  if (blocked) {
+    cancelActiveMicRecording();
+    closeCodexModal();
+    interactionPhase = "idle";
+    if (speechTyping.firstElementChild) {
+      speechTyping.firstElementChild.textContent = "向前正在输入";
+    }
+    setTypingBubble(false);
+  }
+
+  syncInteractionLockUI();
 }
 
 function syncMeters(): void {
@@ -457,6 +654,8 @@ function syncMeters(): void {
   } else {
     blockOverlay.classList.add("hidden");
   }
+
+  syncBlockedControls(blocked);
 }
 
 function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
@@ -467,6 +666,8 @@ function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
   saveState(persisted);
 
   if (!wasBlocked && persisted.blockRisk >= 100) {
+    endCallMode({ playHangupLine: false, silent: true });
+    resetComboState(true);
     audio.playBlockAlarm();
     stageManager.triggerReaction("blocked");
     appendMessage({
@@ -505,6 +706,254 @@ function syncTomUI(): void {
   btnMic.classList.toggle("is-tom", active);
   if (active) {
     tomStageText.textContent = "复读机已开启 · 点麦克风录完变声学舌";
+  }
+}
+
+function formatCallDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mm = String(Math.floor(totalSec / 60)).padStart(2, "0");
+  const ss = String(totalSec % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+function updateCallDurationLabel(): void {
+  if (!callState.active) return;
+  const elapsed = Date.now() - callState.startedAt;
+  callStageText.textContent = `通话中 · ${formatCallDuration(elapsed)} · 快问快答`;
+}
+
+function syncCallUI(): void {
+  const active = callState.active;
+  document.querySelectorAll<HTMLButtonElement>('[data-action="call"]').forEach((btn) => {
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  callStatusDesktop.classList.toggle("hidden", !active);
+  callStagePill.classList.toggle("hidden", !active);
+  chatInput.placeholder =
+    persisted.blockRisk >= 100
+      ? BLOCKED_CHAT_PLACEHOLDER
+      : active
+        ? CALL_CHAT_PLACEHOLDER
+        : DEFAULT_CHAT_PLACEHOLDER;
+  if (active) {
+    updateCallDurationLabel();
+  }
+  renderStarterPrompts();
+}
+
+function resetComboState(clearNodes = false): void {
+  if (comboState.resetTimer !== null) {
+    window.clearTimeout(comboState.resetTimer);
+    comboState.resetTimer = null;
+  }
+  comboState.lastTimestamp = 0;
+  comboState.comboCount = 0;
+  comboState.source = null;
+  comboState.cooldownUntil = 0;
+  if (clearNodes) {
+    clearFloatingMemeTexts(fxLayer);
+  }
+}
+
+function getStageActionAnchor(): { x: number; y: number } {
+  const rect = fxLayer.getBoundingClientRect();
+  const jitterX = (Math.random() - 0.5) * rect.width * 0.28;
+  const jitterY = (Math.random() - 0.5) * rect.height * 0.1;
+  return {
+    x: rect.left + rect.width * 0.5 + jitterX,
+    y: rect.top + rect.height * 0.42 + jitterY,
+  };
+}
+
+function advanceCombo(source: ComboSource, clientX: number, clientY: number): boolean {
+  if (persisted.blockRisk >= 100) return false;
+  const now = Date.now();
+  if (comboState.lastTimestamp > 0 && now - comboState.lastTimestamp <= COMBO_WINDOW_MS) {
+    comboState.comboCount += 1;
+  } else {
+    comboState.comboCount = 1;
+  }
+  comboState.lastTimestamp = now;
+  comboState.source = source;
+
+  if (comboState.resetTimer !== null) {
+    window.clearTimeout(comboState.resetTimer);
+  }
+  comboState.resetTimer = window.setTimeout(() => {
+    comboState.comboCount = 0;
+    comboState.lastTimestamp = 0;
+    comboState.source = null;
+    comboState.resetTimer = null;
+  }, COMBO_WINDOW_MS + 20);
+
+  if (comboState.comboCount >= COMBO_RAGE_THRESHOLD && now >= comboState.cooldownUntil) {
+    const hitCount = comboState.comboCount;
+    comboState.comboCount = 0;
+    comboState.lastTimestamp = 0;
+    comboState.cooldownUntil = now + COMBO_RAGE_COOLDOWN_MS;
+    if (comboState.resetTimer !== null) {
+      window.clearTimeout(comboState.resetTimer);
+      comboState.resetTimer = null;
+    }
+
+    triggerDangerFlash();
+    audio.playComboRageAlarm();
+    spawnFloatingMemeText(fxLayer, clientX, clientY, "红温暴走", {
+      comboCount: hitCount,
+      tone: "rage",
+      isRage: true,
+    });
+
+    const ragePool =
+      persona.comboRagePool && persona.comboRagePool.length > 0
+        ? persona.comboRagePool
+        : persona.touchReactions.face;
+    const picked = pickNonRepeating(ragePool, "combo:rage", pickTracker);
+    performReaction(picked, {
+      meta: `5 连戳 · 红温暴走 x${hitCount}`,
+      logPrefix: "连续狂戳触发了向前的红温暴走彩蛋",
+      autoRevertMs: 5200,
+      staticOnly: true,
+    });
+    return true;
+  }
+
+  audio.playComboTap(comboState.comboCount);
+  const cfg = MEME_TEXT_MAP[source];
+  const memeText = pickNonRepeating(cfg.texts, `meme:${source}`, pickTracker);
+  spawnFloatingMemeText(fxLayer, clientX, clientY, memeText, {
+    comboCount: comboState.comboCount,
+    tone: cfg.tone,
+  });
+  return false;
+}
+
+function cancelActiveRecording(): void {
+  if (!isRecording && !activeMicSession) return;
+  isRecording = false;
+  btnMic.classList.remove("is-recording");
+  micBars.classList.add("hidden");
+  updateMicBars(0);
+  if (activeMicSession) {
+    try {
+      activeMicSession.cancel();
+    } catch {
+      // Ignore cancel errors
+    }
+    activeMicSession = null;
+  }
+}
+
+function enterCallMode(): void {
+  if (persisted.blockRisk >= 100) {
+    audio.playBlockAlarm();
+    showToast("已拉黑，先点「求放出来」递杯奶茶。");
+    return;
+  }
+  audio.unlock();
+
+  if (persisted.tomMode) {
+    persisted.tomMode = false;
+    syncTomUI();
+    saveState(persisted);
+  }
+  cancelActiveRecording();
+
+  callState.active = true;
+  callState.startedAt = Date.now();
+  if (callState.timerId !== null) {
+    window.clearInterval(callState.timerId);
+  }
+  callState.timerId = window.setInterval(updateCallDurationLabel, 1000);
+  syncCallUI();
+
+  audio.playPhoneRing();
+  const prewarmTexts = [
+    "别烦我，有话快说。",
+    ...(persona.quickCallPool ?? []).map((item) => item.text),
+    ...(persona.quickCallHangupPool ?? []).map((item) => item.text),
+  ];
+  void audio.prewarmStaticClips(prewarmTexts);
+
+  stageManager.triggerTapBounce();
+  setEmotion("talk", 4500);
+  updateSpeechBubble("别烦我，有话快说。", "📞 已接通 · 快问快答");
+  appendMessage({ role: "system", content: "已接通向前的语音电话（本地真声零延迟秒回）" });
+  appendMessage({
+    role: "assistant",
+    content: "别烦我，有话快说。",
+    emotion: "talk",
+    meta: "通话接通",
+  });
+  speakWithLipSync("别烦我，有话快说。", "talk", { staticOnly: true });
+}
+
+function endCallMode(options?: { playHangupLine?: boolean; silent?: boolean }): void {
+  if (!callState.active) return;
+  if (callState.timerId !== null) {
+    window.clearInterval(callState.timerId);
+    callState.timerId = null;
+  }
+  callState.active = false;
+  callState.startedAt = 0;
+  cancelActiveRecording();
+  syncCallUI();
+
+  if (!options?.silent) {
+    audio.playPhoneHangup();
+  }
+  if (options?.playHangupLine && persisted.blockRisk < 100) {
+    const hangupPool =
+      persona.quickCallHangupPool && persona.quickCallHangupPool.length > 0
+        ? persona.quickCallHangupPool
+        : persona.quickCallPool;
+    const picked = pickNonRepeating(hangupPool, "call:hangup", pickTracker);
+    performReaction(picked, {
+      meta: "📞 已挂断电话",
+      logPrefix: "你挂断了电话",
+      autoRevertMs: 4200,
+      staticOnly: true,
+    });
+  }
+}
+
+function handleQuickCallQuestion(question: string, viaVoice = false): void {
+  if (persisted.blockRisk >= 100) {
+    persisted.lastRejectedMsg = question;
+    blockLastMsg.textContent = question;
+    appendMessage({ role: "user", content: question, rejected: true, viaVoice });
+    appendMessage({ role: "system", content: "消息已发出，但被对方拒收了。" });
+    audio.playBlockAlarm();
+    saveState(persisted);
+    chatInput.value = "";
+    return;
+  }
+
+  audio.unlock();
+  chatInput.value = "";
+  persisted.lastRejectedMsg = question;
+  appendMessage({ role: "user", content: question, viaVoice });
+
+  const pool =
+    persona.quickCallPool && persona.quickCallPool.length > 0
+      ? persona.quickCallPool
+      : persona.touchReactions.head;
+  const picked = pickNonRepeating(pool, "call:reply", pickTracker);
+
+  stageManager.triggerTapBounce();
+  setEmotion(picked.emotion, 4200);
+  updateSpeechBubble(picked.text, "📞 通话秒回");
+  appendMessage({
+    role: "assistant",
+    content: picked.text,
+    emotion: picked.emotion,
+    meta: "通话秒回",
+  });
+
+  const justBlocked = applyDeltas(picked.blockRiskDelta, picked.moodDelta);
+  if (!justBlocked) {
+    speakWithLipSync(picked.text, picked.emotion, { staticOnly: true });
   }
 }
 
@@ -558,7 +1007,7 @@ function collapseResetConfirmIfOpen(): void {
 
 function appendMessage(
   msg: Omit<UiMessage, "id" | "timestamp"> & { timestamp?: number },
-): void {
+): UiMessage {
   clearActiveResetUndo();
   const entry: UiMessage = {
     id: makeId(),
@@ -571,6 +1020,7 @@ function appendMessage(
   }
   renderChatList();
   saveState(persisted);
+  return entry;
 }
 
 function renderChatList(): void {
@@ -582,32 +1032,74 @@ function renderChatList(): void {
     badge.textContent = countText;
     badge.classList.toggle("hidden", interactiveCount === 0);
   }
+  const busy = isInteractionBusy();
 
   for (const msg of persisted.messages) {
+    const isFailed = msg.role === "user" && msg.status === "failed";
+    const isSending = msg.role === "user" && msg.status === "sending";
+
     const row = document.createElement("div");
     row.className = `msg-row ${msg.role}`;
+    if (isFailed) row.classList.add("is-failed");
+    if (isSending) row.classList.add("is-sending");
+    row.dataset.msgId = msg.id;
+    if (msg.status) row.dataset.msgStatus = msg.status;
 
     const wrap = document.createElement("div");
     wrap.className = "msg-bubble-wrap";
 
-    if (msg.role === "user" && msg.rejected) {
+    if (msg.role === "user" && (msg.rejected || isFailed)) {
       const excl = document.createElement("span");
-      excl.className = "wx-excl";
+      excl.className = isFailed ? "wx-excl wx-excl-failed" : "wx-excl";
       excl.textContent = "!";
-      excl.title = "消息被拒收";
+      excl.title = isFailed ? "发送失败" : "消息被拒收";
+      excl.setAttribute("aria-hidden", "true");
       wrap.appendChild(excl);
     }
 
     const bubble = document.createElement("div");
     bubble.className = "msg-bubble";
     bubble.textContent = msg.viaVoice ? `🎤 ${msg.content}` : msg.content;
+    if (isFailed) {
+      bubble.title = "点击可回到输入框编辑";
+      bubble.addEventListener("click", () => {
+        chatInput.value = msg.content;
+        chatInput.focus();
+      });
+    }
     wrap.appendChild(bubble);
     row.appendChild(wrap);
+
+    if (isFailed) {
+      const failedRow = document.createElement("div");
+      failedRow.className = "msg-failed-row";
+
+      const failedHint = document.createElement("span");
+      failedHint.className = "msg-failed-hint";
+      failedHint.textContent = "发送失败，未计入对话";
+      failedRow.appendChild(failedHint);
+
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "msg-retry-btn";
+      retryBtn.textContent = "重发";
+      setControlDisabled(retryBtn, persisted.blockRisk >= 100 || busy);
+      retryBtn.setAttribute("aria-label", "重发这条消息");
+      retryBtn.addEventListener("click", () => {
+        void retryFailedMessage(msg.id);
+      });
+      failedRow.appendChild(retryBtn);
+      row.appendChild(failedRow);
+    }
 
     if (msg.role !== "system") {
       const meta = document.createElement("span");
       meta.className = "msg-meta";
-      meta.textContent = msg.meta ? `${formatTime(msg.timestamp)} · ${msg.meta}` : formatTime(msg.timestamp);
+      if (isSending) {
+        meta.textContent = `${formatTime(msg.timestamp)} · 发送中…`;
+      } else {
+        meta.textContent = msg.meta ? `${formatTime(msg.timestamp)} · ${msg.meta}` : formatTime(msg.timestamp);
+      }
       row.appendChild(meta);
     }
     chatList.appendChild(row);
@@ -623,6 +1115,7 @@ function performReaction(
     logPrefix?: string;
     autoRevertMs?: number;
     reactionCue?: ReactionCue;
+    staticOnly?: boolean;
   },
 ): void {
   if (options?.fx === "coin") {
@@ -657,7 +1150,7 @@ function performReaction(
 
   const justBlocked = applyDeltas(item.blockRiskDelta, item.moodDelta);
   if (!justBlocked) {
-    speakWithLipSync(item.text, item.emotion);
+    speakWithLipSync(item.text, item.emotion, { staticOnly: Boolean(options?.staticOnly) });
   }
 }
 
@@ -678,6 +1171,9 @@ function performQuote(quote: IconicQuote): void {
 
 // ---------- Body Hit Zones ----------
 function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): void {
+  if (isInteractionBusy()) return;
+  if (isCooldownActive(lastTouchAtByZone, zone)) return;
+
   if (persisted.blockRisk >= 100) {
     audio.playBlockAlarm();
     stageManager.triggerReaction("blocked");
@@ -689,6 +1185,10 @@ function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): voi
     zone === "head" ? "#f4c542" : zone === "face" ? "#fb7185" : zone === "body" ? "#fde047" : "#f97316";
   spawnTapBurst(fxLayer, clientX, clientY, accent);
   audio.playTap(zone);
+
+  if (advanceCombo(zone, clientX, clientY)) {
+    return;
+  }
 
   let reactionCue: ReactionCue | undefined;
   if (zone === "face") {
@@ -704,12 +1204,32 @@ function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): voi
 
 // ---------- Core Actions ----------
 function handleAction(action: string): void {
+  if (persisted.blockRisk >= 100) {
+    if (action === "milktea") {
+      handleUnblock();
+    }
+    return;
+  }
+
   if (action === "codex") {
     openCodexModal();
     return;
   }
+  if (isInteractionBusy()) return;
+
+  if (action === "call") {
+    if (callState.active) {
+      endCallMode({ playHangupLine: true });
+    } else {
+      enterCallMode();
+    }
+    return;
+  }
   if (action === "tom") {
     persisted.tomMode = !persisted.tomMode;
+    if (persisted.tomMode && callState.active) {
+      endCallMode({ playHangupLine: false, silent: true });
+    }
     syncTomUI();
     saveState(persisted);
     audio.playSparkle();
@@ -721,10 +1241,13 @@ function handleAction(action: string): void {
     return;
   }
 
-  if (persisted.blockRisk >= 100) {
-    audio.playBlockAlarm();
-    showToast("已拉黑，先点「求放出来」递杯奶茶。");
-    return;
+  if (isCooldownActive(lastActionAtByKey, action)) return;
+
+  if (action === "fortune" || action === "milktea" || action === "quote" || action === "qianyi") {
+    const anchor = getStageActionAnchor();
+    if (advanceCombo(action, anchor.x, anchor.y)) {
+      return;
+    }
   }
 
   if (action === "fortune") {
@@ -783,37 +1306,52 @@ function findStarterKey(message: string): string | null {
 }
 
 // ---------- Chat API ----------
-async function sendChatMessage(rawText: string, viaVoice = false): Promise<void> {
+async function sendChatMessage(
+  rawText: string,
+  viaVoice = false,
+  options?: { fromStt?: boolean; retryMessage?: UiMessage },
+): Promise<void> {
+  const fromStt = Boolean(options?.fromStt);
+  const retryMessage = options?.retryMessage;
   const message = rawText.trim();
-  if (!message || isBusy) return;
+  if (!message || (isInteractionBusy() && !fromStt) || persisted.blockRisk >= 100) {
+    if (fromStt) {
+      setTypingBubble(false);
+      setInteractionPhase("idle");
+    }
+    return;
+  }
 
   // Unlock audio synchronously inside the user gesture before any await/delay
   audio.unlock();
 
-  if (persisted.blockRisk >= 100) {
-    persisted.lastRejectedMsg = message;
-    blockLastMsg.textContent = message;
-    appendMessage({ role: "user", content: message, rejected: true, viaVoice });
-    appendMessage({ role: "system", content: "消息已发出，但被对方拒收了。" });
-    audio.playBlockAlarm();
-    saveState(persisted);
-    chatInput.value = "";
+  if (!retryMessage && callState.active) {
+    if (fromStt) {
+      setTypingBubble(false);
+      setInteractionPhase("idle");
+    }
+    handleQuickCallQuestion(message, viaVoice);
     return;
   }
 
-  chatInput.value = "";
+  const epoch = chatSessionEpoch;
+  if (!retryMessage) {
+    chatInput.value = "";
+  } else if (chatInput.value.trim() === message) {
+    chatInput.value = "";
+  }
   persisted.lastRejectedMsg = message;
-  appendMessage({ role: "user", content: message, viaVoice });
 
-  const starterKey = findStarterKey(message);
+  const starterKey = retryMessage ? null : findStarterKey(message);
   if (starterKey) {
     const pool = persona.starterReactions[starterKey];
     if (pool && pool.length > 0) {
-      isBusy = true;
-      btnSend.disabled = true;
+      appendMessage({ role: "user", content: message, viaVoice, status: "sent" });
+      setInteractionPhase("chatting");
       setTypingBubble(true);
       try {
         await new Promise((resolve) => window.setTimeout(resolve, 180));
+        if (epoch !== chatSessionEpoch) return;
         const picked = pickNonRepeating(pool, `starter:${starterKey}`, pickTracker);
         if (picked.emotion === "annoyed" && picked.blockRiskDelta >= 15) {
           triggerDangerFlash();
@@ -838,20 +1376,37 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
           speakWithLipSync(picked.text, picked.emotion);
         }
       } finally {
-        isBusy = false;
-        btnSend.disabled = false;
+        if (epoch === chatSessionEpoch) {
+          setInteractionPhase("idle");
+        }
       }
       return;
     }
   }
 
-  isBusy = true;
-  btnSend.disabled = true;
+  let userMsg: UiMessage;
+  if (retryMessage) {
+    retryMessage.status = "sending";
+    retryMessage.timestamp = Date.now();
+    userMsg = retryMessage;
+    renderChatList();
+    saveState(persisted);
+  } else {
+    userMsg = appendMessage({ role: "user", content: message, viaVoice, status: "sending" });
+  }
+
+  setInteractionPhase("chatting");
   setTypingBubble(true);
 
   const history = persisted.messages
-    .filter((m) => m.role === "user" || m.role === "assistant")
-    .slice(-12)
+    .filter(
+      (m) =>
+        (m.role === "user" || m.role === "assistant") &&
+        m.id !== userMsg.id &&
+        m.status !== "failed" &&
+        m.status !== "sending",
+    )
+    .slice(-11)
     .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
 
   try {
@@ -860,7 +1415,7 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message,
-        history: history.slice(0, -1),
+        history,
         mood: persisted.mood,
         blockRisk: persisted.blockRisk,
       }),
@@ -870,6 +1425,9 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
     if (!res.ok || !data.ok || typeof data.reply !== "string") {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
+    if (epoch !== chatSessionEpoch) return;
+
+    userMsg.status = "sent";
 
     const emotion: Emotion = data.emotion ?? "talk";
     const meta = data.quotedCatchphrase
@@ -904,14 +1462,31 @@ async function sendChatMessage(rawText: string, viaVoice = false): Promise<void>
       speakWithLipSync(data.reply, emotion);
     }
   } catch (err) {
+    if (epoch !== chatSessionEpoch) return;
+    userMsg.status = "failed";
+    renderChatList();
+    saveState(persisted);
+    if (!chatInput.value.trim()) {
+      chatInput.value = message;
+    }
     setTypingBubble(false);
     const errText = err instanceof Error ? err.message : "网络有点抖";
     updateSpeechBubble("什么鬼，网络卡了，等下再说。", null);
     showToast(`发送失败：${errText}`);
   } finally {
-    isBusy = false;
-    btnSend.disabled = false;
+    if (epoch === chatSessionEpoch) {
+      setInteractionPhase("idle");
+    }
   }
+}
+
+async function retryFailedMessage(messageId: string): Promise<void> {
+  if (persisted.blockRisk >= 100 || isInteractionBusy()) return;
+  const target = persisted.messages.find(
+    (m) => m.id === messageId && m.role === "user" && m.status === "failed",
+  );
+  if (!target) return;
+  await sendChatMessage(target.content, Boolean(target.viaVoice), { retryMessage: target });
 }
 
 // ---------- Voice Recording / STT / Talking Tom Repeat ----------
@@ -924,7 +1499,11 @@ function updateMicBars(level: number): void {
 }
 
 async function toggleMicRecording(): Promise<void> {
-  if (isBusy) return;
+  if (persisted.blockRisk >= 100) {
+    cancelActiveMicRecording();
+    return;
+  }
+  if (isInteractionBusy()) return;
 
   if (isRecording && activeMicSession) {
     isRecording = false;
@@ -938,8 +1517,11 @@ async function toggleMicRecording(): Promise<void> {
 
     try {
       const { wavBlob, audioBuffer } = await session.stop();
+      if (persisted.blockRisk >= 100) return;
       if (persisted.tomMode && audioBuffer) {
         await runTalkingTomPlayback(audioBuffer);
+      } else if (callState.active) {
+        handleQuickCallQuestion("（语音快问）", true);
       } else {
         await runWhisperSttAndChat(wavBlob);
       }
@@ -957,12 +1539,22 @@ async function toggleMicRecording(): Promise<void> {
     audio.playMicCue(true);
 
     const session = await audio.startRecording(updateMicBars);
+    if (persisted.blockRisk >= 100) {
+      try {
+        session.cancel();
+      } catch {
+        // Ignore cancel error if blocked while acquiring mic
+      }
+      return;
+    }
     activeMicSession = session;
     isRecording = true;
     btnMic.classList.add("is-recording");
     micBars.classList.remove("hidden");
     if (persisted.tomMode) {
       tomStageText.textContent = "正在听你说… 再点一次变声学舌";
+    } else if (callState.active) {
+      showToast("通话快问录音中，说完再点一次麦克风秒回", 2200);
     } else {
       showToast("正在录音，说完再点一次麦克风发送", 2200);
     }
@@ -981,32 +1573,42 @@ async function toggleMicRecording(): Promise<void> {
 }
 
 async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
+  if (persisted.blockRisk >= 100 || isInteractionBusy()) return;
   if (buffer.duration < 0.25) {
     showToast("录音太短了，多说两个字。");
     syncTomUI();
     return;
   }
 
+  const epoch = chatSessionEpoch;
+  setInteractionPhase("tom_playback");
   stageManager.setTomRepeating(true);
   stageManager.setSpeaking(true);
   tomStageText.textContent = "变声复读中 · 1.38×";
   updateSpeechBubble("（学舌复读中…）", "Talking Tom 变声模式");
 
-  await new Promise<void>((resolve) => {
-    audio.playTalkingTomRepeat(
-      buffer,
-      (open, level) => {
-        stageManager.setMouthPulse(open, level);
-      },
-      () => {
-        stageManager.setTomRepeating(false);
-        endLipSync();
-        syncTomUI();
-        resolve();
-      },
-    );
-  });
+  try {
+    await new Promise<void>((resolve) => {
+      audio.playTalkingTomRepeat(
+        buffer,
+        (open, level) => {
+          stageManager.setMouthPulse(open, level);
+        },
+        () => {
+          resolve();
+        },
+      );
+    });
+  } finally {
+    stageManager.setTomRepeating(false);
+    endLipSync();
+    syncTomUI();
+    if (epoch === chatSessionEpoch) {
+      setInteractionPhase("idle");
+    }
+  }
 
+  if (epoch !== chatSessionEpoch) return;
   if (persona && persisted.blockRisk < 100) {
     const picked = pickNonRepeating(
       persona.actionReactions.tomRepeat,
@@ -1018,8 +1620,10 @@ async function runTalkingTomPlayback(buffer: AudioBuffer): Promise<void> {
 }
 
 async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
-  isBusy = true;
-  btnSend.disabled = true;
+  if (persisted.blockRisk >= 100 || isInteractionBusy()) return;
+
+  const epoch = chatSessionEpoch;
+  setInteractionPhase("stt");
   setTypingBubble(true);
   speechTyping.firstElementChild!.textContent = "正在听清你说啥";
 
@@ -1033,22 +1637,28 @@ async function runWhisperSttAndChat(wavBlob: Blob): Promise<void> {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || "语音识别失败");
     }
+    if (epoch !== chatSessionEpoch) return;
+
     const transcript = (data.text || "").trim();
     speechTyping.firstElementChild!.textContent = "向前正在输入";
+    if (persisted.blockRisk >= 100) {
+      setTypingBubble(false);
+      setInteractionPhase("idle");
+      return;
+    }
     if (!transcript) {
       setTypingBubble(false);
+      setInteractionPhase("idle");
       showToast("没听清，大点声或者直接打字吧。");
       return;
     }
 
-    isBusy = false;
-    btnSend.disabled = false;
-    await sendChatMessage(transcript, true);
+    await sendChatMessage(transcript, true, { fromStt: true });
   } catch (err) {
     speechTyping.firstElementChild!.textContent = "向前正在输入";
+    if (epoch !== chatSessionEpoch) return;
     setTypingBubble(false);
-    isBusy = false;
-    btnSend.disabled = false;
+    setInteractionPhase("idle");
     const msg = err instanceof Error ? err.message : "语音识别暂时不可用";
     showToast(`${msg}，可以先打字聊。`, 3200);
   }
@@ -1140,6 +1750,7 @@ function toggleVoicePopover(open: boolean, restoreSnapshot = true): void {
 
 // ---------- Iconic Quotes Codex Modal ----------
 function openCodexModal(): void {
+  if (persisted.blockRisk >= 100) return;
   codexCount.textContent = `(${persona.iconicQuotes.length})`;
   renderCodexTabs();
   renderCodexGrid();
@@ -1195,10 +1806,14 @@ function renderCodexGrid(): void {
     return;
   }
 
+  const blocked = persisted.blockRisk >= 100;
+  const busy = isInteractionBusy();
   for (const q of filtered) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "quote-card";
+    setControlDisabled(card, blocked || busy);
+    card.classList.toggle("is-busy-disabled", !blocked && busy);
     card.innerHTML = `
       <div class="quote-card-top">
         <span class="quote-cat"></span>
@@ -1211,6 +1826,10 @@ function renderCodexGrid(): void {
     (card.querySelector(".quote-text") as HTMLParagraphElement).textContent = q.text;
     (card.querySelector(".quote-scene") as HTMLParagraphElement).textContent = q.scene;
     card.addEventListener("click", () => {
+      if (isInteractionBusy()) {
+        showToast("向前正忙着回复，稍等一下再点名场面。");
+        return;
+      }
       closeCodexModal();
       if (persisted.blockRisk >= 100) {
         showToast("已拉黑状态，先递杯奶茶再点名场面。");
@@ -1225,12 +1844,21 @@ function renderCodexGrid(): void {
 // ---------- Starter Prompts ----------
 function renderStarterPrompts(): void {
   starterRow.innerHTML = "";
-  for (const prompt of persona.starterPrompts) {
+  const blocked = persisted.blockRisk >= 100;
+  const prompts =
+    callState.active && persona.quickCallPrompts && persona.quickCallPrompts.length > 0
+      ? persona.quickCallPrompts
+      : persona.starterPrompts;
+  const busy = isInteractionBusy();
+  for (const prompt of prompts) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "starter-chip";
     chip.textContent = prompt;
+    setControlDisabled(chip, blocked || busy);
+    chip.classList.toggle("is-busy-disabled", !blocked && busy);
     chip.addEventListener("click", () => {
+      if (isInteractionBusy()) return;
       void sendChatMessage(prompt, false);
     });
     starterRow.appendChild(chip);
@@ -1269,6 +1897,9 @@ function bindEvents(): void {
   });
 
   btnUnblock.addEventListener("click", handleUnblock);
+  btnCallHangup.addEventListener("click", () => {
+    endCallMode({ playHangupLine: true });
+  });
 
   chatForm.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -1345,9 +1976,17 @@ function bindEvents(): void {
 
   btnResetConfirm.addEventListener("click", () => {
     const snapshot = createResetSnapshot(persisted);
+    cancelActiveRecording();
+    endCallMode({ playHangupLine: false, silent: true });
+    resetComboState(true);
+    chatSessionEpoch += 1;
+    lastActionAtByKey.clear();
+    lastTouchAtByZone.clear();
     audio.stopSpeech();
     audio.stopRepeatPlayback();
     endLipSync();
+    setTypingBubble(false);
+    setInteractionPhase("idle");
     applyResetToState(persisted);
     syncMeters();
     setEmotion("idle");
@@ -1370,6 +2009,9 @@ function bindEvents(): void {
       return;
     }
     restoreResetSnapshot(persisted, snapshot);
+    persisted.messages = persisted.messages.map((m) =>
+      m.status === "sending" ? { ...m, status: "failed" } : m,
+    );
     syncMeters();
     renderChatList();
     const lastAssistant = [...persisted.messages]
@@ -1444,6 +2086,7 @@ function init(): void {
   corpusBadge.textContent = `${persona.corpusSummary.totalMessages.toLocaleString()} 条真实语料蒸馏`;
   personaSubtitle.textContent = persona.subtitle;
   renderStarterPrompts();
+  syncInteractionLockUI();
   syncMeters();
   void fetchHealthOnce();
 }

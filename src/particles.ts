@@ -17,8 +17,19 @@ export function initAmbientBokeh(container: HTMLElement, count = 14): void {
   }
 }
 
+export const MAX_ACTIVE_PARTICLES = 48;
+
+function appendBoundedParticle(layer: HTMLElement, node: HTMLElement, lifetimeMs: number): void {
+  while (layer.childElementCount >= MAX_ACTIVE_PARTICLES && layer.firstElementChild) {
+    layer.firstElementChild.remove();
+  }
+  layer.appendChild(node);
+  window.setTimeout(() => node.remove(), lifetimeMs);
+}
+
 export function spawnCoinRain(layer: HTMLElement, count = 26): void {
-  for (let i = 0; i < count; i++) {
+  const actualCount = Math.min(Math.max(0, Math.floor(count)), MAX_ACTIVE_PARTICLES);
+  for (let i = 0; i < actualCount; i++) {
     const coin = document.createElement("span");
     coin.className = "fx-coin";
     const size = 24 + Math.random() * 18;
@@ -39,13 +50,13 @@ export function spawnCoinRain(layer: HTMLElement, count = 26): void {
       <rect x="14.5" y="14.5" width="11" height="11" rx="1.2" fill="#c92e1e" stroke="#9e6d0d" stroke-width="1.5"/>
     </svg>`;
 
-    layer.appendChild(coin);
-    window.setTimeout(() => coin.remove(), (delay + duration) * 1000 + 180);
+    appendBoundedParticle(layer, coin, (delay + duration) * 1000 + 180);
   }
 }
 
 export function spawnMilkTeaRain(layer: HTMLElement, count = 12): void {
-  for (let i = 0; i < count; i++) {
+  const actualCount = Math.min(Math.max(0, Math.floor(count)), MAX_ACTIVE_PARTICLES);
+  for (let i = 0; i < actualCount; i++) {
     const item = document.createElement("span");
     item.className = "fx-milktea";
     const x = 8 + Math.random() * 84;
@@ -75,8 +86,7 @@ export function spawnMilkTeaRain(layer: HTMLElement, count = 12): void {
       </svg>`;
     }
 
-    layer.appendChild(item);
-    window.setTimeout(() => item.remove(), (delay + duration) * 1000 + 220);
+    appendBoundedParticle(layer, item, (delay + duration) * 1000 + 220);
   }
 }
 
@@ -95,8 +105,7 @@ export function spawnTapBurst(
   ripple.style.left = `${x}px`;
   ripple.style.top = `${y}px`;
   ripple.style.borderColor = accent;
-  layer.appendChild(ripple);
-  window.setTimeout(() => ripple.remove(), 520);
+  appendBoundedParticle(layer, ripple, 520);
 
   for (let i = 0; i < 6; i++) {
     const spark = document.createElement("span");
@@ -108,7 +117,74 @@ export function spawnTapBurst(
     spark.style.background = accent;
     spark.style.setProperty("--dx", `${(Math.cos(angle) * dist).toFixed(1)}px`);
     spark.style.setProperty("--dy", `${(Math.sin(angle) * dist).toFixed(1)}px`);
-    layer.appendChild(spark);
-    window.setTimeout(() => spark.remove(), 480);
+    appendBoundedParticle(layer, spark, 480);
   }
+}
+
+export const MAX_FLOATING_MEME_NODES = 18;
+
+export type MemeTone = "danger" | "fortune" | "milktea" | "neutral" | "rage";
+
+export interface FloatingMemeOptions {
+  comboCount?: number;
+  tone?: MemeTone;
+  isRage?: boolean;
+}
+
+export function spawnFloatingMemeText(
+  layer: HTMLElement,
+  clientX: number,
+  clientY: number,
+  text: string,
+  options: FloatingMemeOptions = {},
+): HTMLSpanElement {
+  const existing = layer.querySelectorAll(".fx-meme-text");
+  const overflow = existing.length - MAX_FLOATING_MEME_NODES + 1;
+  for (let i = 0; i < overflow; i++) {
+    existing[i]?.remove();
+  }
+
+  const rect = layer.getBoundingClientRect();
+  let x = clientX - rect.left;
+  let y = clientY - rect.top;
+  if (rect.width > 96) {
+    x = Math.max(52, Math.min(rect.width - 52, x));
+  }
+  if (rect.height > 100) {
+    y = Math.max(64, Math.min(rect.height - 44, y));
+  }
+
+  const comboCount = options.comboCount ?? 1;
+  const isRage = Boolean(options.isRage);
+  const tone: MemeTone = isRage ? "rage" : (options.tone ?? "neutral");
+
+  const node = document.createElement("span");
+  node.className = `fx-meme-text tone-${tone}`;
+  if (comboCount >= 3) {
+    node.classList.add("is-combo-boost");
+  }
+  if (isRage) {
+    node.classList.add("is-rage");
+  }
+  node.dataset.combo = String(comboCount);
+
+  const label = comboCount >= 3 ? `${text} x${comboCount}` : text;
+  node.textContent = label;
+
+  const driftX = (Math.random() - 0.5) * 28;
+  node.style.left = `${x.toFixed(1)}px`;
+  node.style.top = `${y.toFixed(1)}px`;
+  node.style.setProperty("--meme-dx", `${driftX.toFixed(1)}px`);
+
+  while (layer.childElementCount >= MAX_ACTIVE_PARTICLES && layer.firstElementChild) {
+    layer.firstElementChild.remove();
+  }
+  layer.appendChild(node);
+  const ttlMs = isRage ? 1350 : 1020;
+  window.setTimeout(() => node.remove(), ttlMs);
+  return node;
+}
+
+export function clearFloatingMemeTexts(layer: HTMLElement): void {
+  layer.querySelectorAll(".fx-meme-text").forEach((el) => el.remove());
 }

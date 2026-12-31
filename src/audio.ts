@@ -47,6 +47,7 @@ export interface SpeakOptions {
   emotion?: Emotion;
   rate?: number;
   pitch?: number;
+  staticOnly?: boolean;
   voiceOverride?: string;
   ignoreMute?: boolean;
 }
@@ -76,6 +77,7 @@ export class AudioEngine {
   private isSpeaking = false;
   private speakSeq = 0;
   private audioCache = new Map<string, AudioBuffer>();
+  private prewarmInFlight = new Set<string>();
   private audioEngineCache = new Map<string, string>();
 
   getContext(): AudioContext | null {
@@ -245,6 +247,49 @@ export class AudioEngine {
     }
   }
 
+  async prewarmStaticClips(texts: string[]): Promise<void> {
+    if (typeof window === "undefined" || typeof fetch !== "function") return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const urls = new Set<string>();
+    for (const text of texts) {
+      const resolved = resolveStaticClipUrls(text);
+      if (!resolved) continue;
+      for (const url of resolved) {
+        const cacheKey = `clip:${url}`;
+        if (!this.audioCache.has(cacheKey) && !this.prewarmInFlight.has(url)) {
+          urls.add(url);
+        }
+      }
+    }
+
+    const queue = Array.from(urls);
+    const concurrency = 4;
+    const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+      while (queue.length > 0) {
+        const url = queue.shift();
+        if (!url) break;
+        const cacheKey = `clip:${url}`;
+        if (this.audioCache.has(cacheKey) || this.prewarmInFlight.has(url)) continue;
+        this.prewarmInFlight.add(url);
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const arr = await res.arrayBuffer();
+          if (arr.byteLength < 256) continue;
+          const decoded = await ctx.decodeAudioData(arr.slice(0));
+          this.setCachedBuffer(cacheKey, decoded);
+        } catch {
+          // Non-fatal: static clip will be fetched on demand when played
+        } finally {
+          this.prewarmInFlight.delete(url);
+        }
+      }
+    });
+    await Promise.all(workers);
+  }
+
   stopSpeech(): void {
     this.speakSeq += 1;
     if (this.activeAbort) {
@@ -331,7 +376,7 @@ export class AudioEngine {
     // Unlock Web Audio & shared HTMLAudioElement synchronously inside the user gesture stack
     this.unlock();
 
-    if (effectiveVoiceId === "browser") {
+    if (effectiveVoiceId === "browser" && !options.staticOnly) {
       this.speakWithBrowserSynthesis(
         cleanText,
         seq,
@@ -391,7 +436,9 @@ export class AudioEngine {
   ): Promise<void> {
     const emotion: Emotion = options.emotion ?? "talk";
     const staticClipUrls =
-      effectiveVoiceId === "auto" ? resolveStaticClipUrls(cleanText) : null;
+      effectiveVoiceId === "auto" || options.staticOnly
+        ? resolveStaticClipUrls(cleanText)
+        : null;
     const neuralVoice = effectiveVoiceId.startsWith("neural:")
       ? effectiveVoiceId.slice("neural:".length)
       : undefined;
@@ -409,6 +456,10 @@ export class AudioEngine {
     }
 
     const staticClipUrl = staticClipUrls ? staticClipUrls[0] : null;
+    if (options.staticOnly && !staticClipUrl) {
+      this.runVisualOnlyPulse(cleanText, seq, callbacks);
+      return;
+    }
     const cacheKey = staticClipUrl
       ? `clip:${staticClipUrl}`
       : `tts:${neuralVoice || "default"}:${emotion}:${cleanText}`;
@@ -1096,6 +1147,110 @@ export class AudioEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.12);
+  }
+
+  playComboTap(comboCount: number): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const step = Math.max(0, Math.min(comboCount - 1, 6));
+    const baseFreq = 390 * Math.pow(1.13, step);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(baseFreq * 1.18, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq, now + 0.045);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, now + 0.11);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  playComboRageAlarm(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const tones = [620, 860, 620, 980];
+    tones.forEach((freq, idx) => {
+      const start = now + idx * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.linearRampToValueAtTime(freq * 0.92, start + 0.068);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.065, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.072);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1600, start);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.076);
+    });
+  }
+
+  playPhoneRing(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Two classic dual-tone ring bursts (440Hz + 480Hz)
+    [0, 0.22].forEach((offset) => {
+      const start = now + offset;
+      [440, 480].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.055, start + 0.015);
+        gain.gain.setValueAtTime(0.055, start + 0.13);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.17);
+      });
+    });
+  }
+
+  playPhoneHangup(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Classic busy-tone double beep (480Hz + 620Hz)
+    [0, 0.19].forEach((offset) => {
+      const start = now + offset;
+      [480, 620].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.048, start + 0.01);
+        gain.gain.setValueAtTime(0.048, start + 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.15);
+      });
+    });
   }
 
   stopRepeatPlayback(): void {

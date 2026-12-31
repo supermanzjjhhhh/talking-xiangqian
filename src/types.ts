@@ -93,6 +93,10 @@ export interface PersonaPack {
   starterReactions: Record<string, ReactionItem[]>;
   starterPrompts: string[];
   blockEggMessages: string[];
+  comboRagePool: ReactionItem[];
+  quickCallPool: ReactionItem[];
+  quickCallHangupPool: ReactionItem[];
+  quickCallPrompts: string[];
 }
 
 export interface PersonaClientPack {
@@ -107,6 +111,10 @@ export interface PersonaClientPack {
   starterReactions: Record<string, ReactionItem[]>;
   starterPrompts: string[];
   blockEggMessages: string[];
+  comboRagePool: ReactionItem[];
+  quickCallPool: ReactionItem[];
+  quickCallHangupPool: ReactionItem[];
+  quickCallPrompts: string[];
 }
 
 export interface ChatTurn {
@@ -166,6 +174,8 @@ export interface VoiceManifest {
   clips: Record<string, string>;
 }
 
+export type MessageStatus = "sending" | "sent" | "failed";
+
 export interface UiMessage {
   id: string;
   role: "user" | "assistant" | "system";
@@ -175,4 +185,5 @@ export interface UiMessage {
   meta?: string;
   rejected?: boolean;
   viaVoice?: boolean;
+  status?: MessageStatus;
 }

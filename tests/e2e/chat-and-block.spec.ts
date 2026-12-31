@@ -137,11 +137,12 @@ test.describe("P0: Core chat & Blocked / Rejected Easter egg loop", () => {
     const blockOverlay = page.locator("#block-overlay");
     await expect(blockOverlay).toBeHidden();
 
-    // Repeatedly click "叫前姨" until block-risk hits 100%
+    // Repeatedly click "叫前姨" (respecting the 350ms action cooldown) until block-risk hits 100%
     for (let i = 0; i < 8; i++) {
       const risk = Number(await page.locator("#risk-bar-role").getAttribute("aria-valuenow"));
       if (risk >= 100) break;
       await qianyiBtn.click();
+      await page.waitForTimeout(370);
     }
 
     await expect(page.locator("#risk-bar-role")).toHaveAttribute("aria-valuenow", "100");
@@ -151,25 +152,183 @@ test.describe("P0: Core chat & Blocked / Rejected Easter egg loop", () => {
     await expect(blockOverlay).toBeVisible();
     await expect(page.locator("#block-pill-text")).toHaveText("消息已发出，但被对方拒收了。");
 
-    // Sending a message while blocked marks it rejected locally without hitting /api/chat
-    await page.locator("#chat-input").fill("别拉黑我呀");
-    await page.locator("#btn-send").click();
-    await expect(page.locator("#block-last-msg")).toHaveText("别拉黑我呀");
-    await expect(page.locator("#chat-list .wx-excl")).toBeVisible();
+    // Non-recovery controls are locked in place while 送奶茶 is highlighted for recovery
+    for (const action of ["fortune", "quote", "qianyi", "tom", "codex"]) {
+      const btn = page.locator(`#action-grid-desktop [data-action="${action}"]`);
+      await expect(btn).toBeDisabled();
+      await expect(btn).toHaveAttribute("aria-disabled", "true");
+    }
+    const milkteaBtn = page.locator('#action-grid-desktop [data-action="milktea"]');
+    await expect(milkteaBtn).toBeEnabled();
+    await expect(milkteaBtn).toHaveClass(/is-recovery/);
+
+    await expect(page.locator("#starter-row .starter-chip").first()).toBeDisabled();
+    await expect(page.locator("#chat-input")).toBeDisabled();
+    await expect(page.locator("#chat-input")).toHaveAttribute("placeholder", /已拉黑/);
+    await expect(page.locator("#btn-send")).toBeDisabled();
+    await expect(page.locator("#btn-mic")).toBeDisabled();
     expect(chatCalledWhileBlocked).toBe(false);
 
-    // Click "递杯20块奶茶认错 / 求放出来" to unblock and restore interaction
-    await page.locator("#btn-unblock").click();
+    // Utility controls (mute, voice, drawer) remain usable while blocked
+    await expect(page.locator("#btn-mute-desktop")).toBeEnabled();
+    await expect(page.locator("#btn-voice-desktop")).toBeEnabled();
+    await expect(page.locator("#btn-drawer-desktop")).toBeEnabled();
+
+    // Click 送奶茶 while blocked -> routes directly to handleUnblock and restores interaction
+    await milkteaBtn.click();
     await expect(blockOverlay).toBeHidden();
     await expect(page.locator("#stage")).not.toHaveClass(/is-blocked/);
     await expect(page.locator("#risk-bar-role")).toHaveAttribute("aria-valuenow", "20");
     await expect(page.locator("#risk-display-desktop")).toHaveText("20%");
     await expect(page.locator("#fx-layer .fx-milktea").first()).toBeVisible();
+    await expect(milkteaBtn).not.toHaveClass(/is-recovery/);
+    await expect(page.locator("#chat-input")).toBeEnabled();
+    await expect(page.locator("#btn-send")).toBeEnabled();
+    await expect(page.locator("#btn-mic")).toBeEnabled();
 
     // Interaction is restored
     const bubbleAfterUnblock = await page.locator("#speech-text").textContent();
     await page.locator('#action-grid-desktop [data-action="quote"]').click();
     await expect(page.locator("#speech-text")).not.toHaveText(bubbleAfterUnblock ?? "");
+
+    errors.assertNoErrors();
+  });
+
+  test("locks mobile non-recovery controls while keeping HUD utilities and 送奶茶 recovery clickable", async ({
+    page,
+  }) => {
+    const errors = attachErrorCollectors(page);
+    await mockSilentTts(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-mobile").click();
+
+    const qianyiBtn = page.locator('#action-strip-mobile [data-action="qianyi"]');
+    for (let i = 0; i < 8; i++) {
+      const risk = Number(await page.locator("#risk-bar-role").getAttribute("aria-valuenow"));
+      if (risk >= 100) break;
+      await qianyiBtn.click();
+      await page.waitForTimeout(370);
+    }
+
+    await expect(page.locator("#block-overlay")).toBeVisible();
+    for (const action of ["fortune", "quote", "qianyi", "tom", "codex"]) {
+      await expect(page.locator(`#action-strip-mobile [data-action="${action}"]`)).toBeDisabled();
+    }
+
+    // Mobile HUD utilities (drawer, voice, mute) remain clickable above #block-overlay
+    await page.locator("#btn-drawer-mobile").click();
+    await expect(page.locator("#app")).toHaveClass(/mobile-drawer-open/);
+    await page.locator("#btn-close-drawer").click();
+    await expect(page.locator("#app")).not.toHaveClass(/mobile-drawer-open/);
+
+    // Mobile 送奶茶 button is highlighted and unblocks on click
+    const mobileMilktea = page.locator('#action-strip-mobile [data-action="milktea"]');
+    await expect(mobileMilktea).toBeEnabled();
+    await expect(mobileMilktea).toHaveClass(/is-recovery/);
+    await mobileMilktea.click();
+
+    await expect(page.locator("#block-overlay")).toBeHidden();
+    await expect(page.locator("#risk-display-mobile")).toHaveText("20%");
+    await expect(mobileMilktea).not.toHaveClass(/is-recovery/);
+    await expect(qianyiBtn).toBeEnabled();
+
+    errors.assertNoErrors();
+  });
+
+  test("locks mutating controls during /api/chat and supports inline retry on failure without duplicating history", async ({
+    page,
+  }) => {
+    test.skip(isLiveMode, "Skip mocked /api/chat lock & retry flow in read-only live mode");
+
+    const errors = attachErrorCollectors(page, {
+      allowConsoleError: /status of 502/i,
+    });
+    await mockSilentTts(page);
+
+    let attempt = 0;
+    const seenPayloads: Array<{ message?: string; history?: Array<{ role: string; content: string }> }> =
+      [];
+
+    await page.route("**/api/chat", async (route) => {
+      attempt += 1;
+      const payload = route.request().postDataJSON() as {
+        message?: string;
+        history?: Array<{ role: string; content: string }>;
+      };
+      seenPayloads.push(payload);
+
+      if (attempt === 1) {
+        // Hold first request briefly so we can assert busy/disabled states
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        await route.fulfill({
+          status: 502,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({ ok: false, error: "upstream_unavailable" }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({
+          ok: true,
+          reply: "行吧，重发收到了。",
+          emotion: "talk",
+          moodDelta: 3,
+          blockRiskDelta: 0,
+          fallback: false,
+        }),
+      });
+    });
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#btn-mute-desktop").click();
+
+    const promptText = "今天大盘红了还是绿了？";
+    await page.locator("#chat-input").fill(promptText);
+    await page.locator("#btn-send").click();
+
+    // While /api/chat is in-flight, mutating controls are disabled and typing indicator stays intact
+    await expect(page.locator("#app")).toHaveAttribute("data-interaction-phase", "chatting");
+    await expect(page.locator("#speech-typing")).toBeVisible();
+    await expect(page.locator("#btn-send")).toBeDisabled();
+    await expect(page.locator("#btn-mic")).toBeDisabled();
+    await expect(page.locator('#action-grid-desktop [data-action="fortune"]')).toBeDisabled();
+    await expect(page.locator("#starter-row .starter-chip").first()).toBeDisabled();
+    await expect(page.locator('#char-rig .hit-zone[data-zone="head"]')).toBeDisabled();
+    // Non-mutating codex trigger remains enabled
+    await expect(page.locator('#action-grid-desktop [data-action="codex"]')).toBeEnabled();
+
+    // After failure, controls unlock, draft is restored, and failed bubble shows inline retry
+    await expect(page.locator("#app")).toHaveAttribute("data-interaction-phase", "idle");
+    await expect(page.locator("#speech-text")).toHaveText("什么鬼，网络卡了，等下再说。");
+    await expect(page.locator("#chat-input")).toHaveValue(promptText);
+    const failedRow = page.locator("#chat-list .msg-row.user.is-failed");
+    await expect(failedRow).toHaveCount(1);
+    await expect(failedRow.locator(".wx-excl-failed")).toBeVisible();
+    await expect(failedRow.locator(".msg-failed-hint")).toHaveText("发送失败，未计入对话");
+    const retryBtn = failedRow.locator(".msg-retry-btn");
+    await expect(retryBtn).toHaveText("重发");
+
+    // Clicking retry resends in place without duplicating user message
+    await retryBtn.click();
+    await expect(page.locator("#speech-text")).toHaveText("行吧，重发收到了。");
+    await expect(page.locator("#chat-list .msg-row.user.is-failed")).toHaveCount(0);
+
+    expect(seenPayloads).toHaveLength(2);
+    expect(seenPayloads[1].message).toBe(promptText);
+    expect(seenPayloads[1].history?.some((m) => m.content === promptText)).toBe(false);
+
+    const matchingCount = await page.evaluate((text) => {
+      const raw = window.localStorage.getItem("talking-xiangqian:v1");
+      const parsed = raw ? JSON.parse(raw) : { messages: [] };
+      return parsed.messages.filter(
+        (m: { role: string; content: string }) => m.role === "user" && m.content === text,
+      ).length;
+    }, promptText);
+    expect(matchingCount).toBe(1);
 
     errors.assertNoErrors();
   });

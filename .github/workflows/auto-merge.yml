@@ -1,0 +1,62 @@
+# GitHub Actions 串行自动合并工作流
+# 当仓库现有 PR 检查工作流（PR Gate、E2E Tests、Public assets）成功完成，或定时/手动兜底触发时，
+# 串行检查并最多合并 1 个满足全部必选检查的同仓库非 Draft PR，随后立即同步其余开放 PR 分支。
+name: 自动串行合并 PR
+
+on:
+  workflow_run:
+    workflows:
+      - "PR Gate"
+      - "E2E Tests"
+      - "Public assets"
+    types:
+      - completed
+  schedule:
+    # 每 15 分钟执行一次兜底检查，防止遗漏已满足条件的 PR
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+# 遵循最小权限原则：仅授予合并/更新分支、操作 PR 与读取 Check Runs 所需权限
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+# 同一仓库严格串行执行，禁止取消进行中的合并任务，避免并发合并冲突
+concurrency:
+  group: auto-merge-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: 串行检查并自动合并 PR
+    # 仅在非 workflow_run 事件，或同仓库 pull_request 触发且结论为 success 的 workflow_run 完成时执行
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 严格仅检出仓库默认分支（main）中的受信任脚本，严禁检出或执行任何 Fork/PR 分支代码
+      - name: 检出受信任的默认分支脚本
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          persist-credentials: false
+
+      - name: 配置 Node.js 环境
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: 执行串行自动合并并顺带同步其余开放 PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: node .github/scripts/pr-automation.mjs auto-merge

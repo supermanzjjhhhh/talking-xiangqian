@@ -104,7 +104,7 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(document.getElementById("speech-text")!.textContent).toBe("消息 43");
   });
 
-  it("updates mood/block risk, activates #block-overlay at 100% risk, and recovers via milk tea", async () => {
+  it("updates mood/block risk, locks non-recovery controls at 100% risk, and recovers via #btn-unblock", async () => {
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -126,7 +126,7 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(blockOverlay.classList.contains("hidden")).toBe(true);
 
     // Triggering "叫前姨" pushes risk from 85% to 100% and activates #block-overlay
-    const qianyiBtn = document.querySelector<HTMLButtonElement>('[data-action="qianyi"]')!;
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="qianyi"]')!;
     qianyiBtn.click();
 
     expect(document.getElementById("risk-display-desktop")!.textContent).toBe("100%");
@@ -135,19 +135,61 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(blockOverlay.classList.contains("hidden")).toBe(false);
     expect(document.getElementById("stage")!.classList.contains("is-blocked")).toBe(true);
 
-    // Sending a chat message while blocked appends a rejected user message without calling /api/chat
+    // Non-recovery controls in both desktop grid and mobile strip are disabled with aria-disabled="true"
+    for (const containerId of ["action-grid-desktop", "action-strip-mobile"]) {
+      for (const action of ["fortune", "quote", "qianyi", "tom", "codex"]) {
+        const btn = document.querySelector<HTMLButtonElement>(`#${containerId} [data-action="${action}"]`)!;
+        expect(btn.disabled).toBe(true);
+        expect(btn.getAttribute("aria-disabled")).toBe("true");
+      }
+      const milkteaBtn = document.querySelector<HTMLButtonElement>(`#${containerId} [data-action="milktea"]`)!;
+      expect(milkteaBtn.disabled).toBe(false);
+      expect(milkteaBtn.hasAttribute("aria-disabled")).toBe(false);
+      expect(milkteaBtn.classList.contains("is-recovery")).toBe(true);
+    }
+
+    // Starter chips and composer controls are disabled, and placeholder explains recovery
+    const starterChips = Array.from(document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip"));
+    expect(starterChips.length).toBeGreaterThan(0);
+    for (const chip of starterChips) {
+      expect(chip.disabled).toBe(true);
+      expect(chip.getAttribute("aria-disabled")).toBe("true");
+    }
+
     const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
     const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    expect(chatInput.disabled).toBe(true);
+    expect(chatInput.getAttribute("aria-disabled")).toBe("true");
+    expect(chatInput.placeholder).toContain("已拉黑");
+    expect(btnSend.disabled).toBe(true);
+    expect(btnSend.getAttribute("aria-disabled")).toBe("true");
+    expect(btnMic.disabled).toBe(true);
+    expect(btnMic.getAttribute("aria-disabled")).toBe("true");
+    expect(chatForm.classList.contains("is-blocked")).toBe(true);
+
+    // Programmatic form submit while blocked does not append rejected messages or call /api/chat
+    const msgCountBeforeSubmit = document.getElementById("chat-list")!.children.length;
     chatInput.value = "前姐我错了";
     chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
     await flushMicrotasks();
 
-    expect(document.getElementById("block-last-msg")!.textContent).toBe("前姐我错了");
+    expect(document.getElementById("chat-list")!.children.length).toBe(msgCountBeforeSubmit);
+    expect(document.getElementById("block-last-msg")!.textContent).toBe("前姨在干嘛呢？");
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/api/chat")),
     ).toBe(false);
 
-    // Clicking #btn-unblock recovers with milk tea: risk drops to 20%, mood increases, overlay hides
+    // Utility controls remain enabled while blocked
+    expect((document.getElementById("btn-mute-desktop") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-voice-desktop") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-drawer-desktop") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-mute-mobile") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-voice-mobile") as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById("btn-drawer-mobile") as HTMLButtonElement).disabled).toBe(false);
+
+    // Clicking #btn-unblock recovers with milk tea: risk drops to 20%, mood increases, overlay hides, controls re-enable
     const savedBeforeUnblock = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     document.getElementById("btn-unblock")!.click();
 
@@ -157,6 +199,105 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(blockOverlay.classList.contains("hidden")).toBe(true);
     expect(document.getElementById("stage")!.classList.contains("is-blocked")).toBe(false);
     expect(document.getElementById("risk-display-desktop")!.textContent).toBe("20%");
+    expect(qianyiBtn.disabled).toBe(false);
+    expect(qianyiBtn.hasAttribute("aria-disabled")).toBe(false);
+    expect(document.querySelector('#action-grid-desktop [data-action="milktea"]')!.classList.contains("is-recovery")).toBe(false);
+    expect(chatInput.disabled).toBe(false);
+    expect(chatInput.placeholder).toBe("跟向前说点啥，或者点左边麦说话…");
+    expect(btnSend.disabled).toBe(false);
+    expect(btnMic.disabled).toBe(false);
+    expect(chatForm.classList.contains("is-blocked")).toBe(false);
+    for (const chip of starterChips) {
+      expect(chip.disabled).toBe(false);
+    }
+  });
+
+  it("routes 送奶茶 to handleUnblock when blocked and restores normal milktea behavior after unblock", async () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 10,
+        blockRisk: 100,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    await bootApp();
+
+    const blockOverlay = document.getElementById("block-overlay")!;
+    const milkteaBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="milktea"]')!;
+    expect(blockOverlay.classList.contains("hidden")).toBe(false);
+    expect(milkteaBtn.disabled).toBe(false);
+    expect(milkteaBtn.classList.contains("is-recovery")).toBe(true);
+
+    // Click 送奶茶 while blocked -> executes handleUnblock
+    milkteaBtn.click();
+
+    expect(blockOverlay.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("risk-display-desktop")!.textContent).toBe("20%");
+    expect(milkteaBtn.classList.contains("is-recovery")).toBe(false);
+    expect(document.getElementById("chat-list")!.textContent).toContain("你递了一杯20块奶茶认错，向前把你放出来了");
+
+    // Subsequent click on 送奶茶 executes normal milktea action
+    milkteaBtn.click();
+    expect(document.getElementById("chat-list")!.textContent).toContain("你转了 ￥20.00 请向前喝奶茶");
+  });
+
+  it("closes #codex-modal and cleanly cancels active mic recording when entering blocked state", async () => {
+    const cancelSpy = vi.fn();
+    const stopSpy = vi.fn();
+    const { AudioEngine } = await import("../../src/audio");
+    vi.spyOn(AudioEngine.prototype, "startRecording").mockResolvedValue({
+      stop: stopSpy,
+      cancel: cancelSpy,
+    });
+
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        mood: 50,
+        blockRisk: 85,
+        messages: [],
+        muted: true,
+        voiceURI: "auto",
+        tomMode: false,
+        drawerCollapsed: false,
+        lastRejectedMsg: "前姨在干嘛呢？",
+        accessories: { hat: true, glasses: true },
+      }),
+    );
+
+    await bootApp();
+
+    // Start recording and open codex modal before hitting 100% block risk
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
+    btnMic.click();
+    await flushMicrotasks();
+    expect(btnMic.classList.contains("is-recording")).toBe(true);
+
+    const codexBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="codex"]')!;
+    const codexModal = document.getElementById("codex-modal")!;
+    codexBtn.click();
+    expect(codexModal.classList.contains("hidden")).toBe(false);
+
+    // Trigger 100% block risk via 叫前姨
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="qianyi"]')!;
+    qianyiBtn.click();
+
+    expect(codexModal.classList.contains("hidden")).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(stopSpy).not.toHaveBeenCalled();
+    expect(btnMic.classList.contains("is-recording")).toBe(false);
+    expect(btnMic.disabled).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/api/stt")),
+    ).toBe(false);
   });
 
   it("requires inline confirmation for #btn-reset, supports undo restore within 8s, and handles dismiss/invalidation edge cases", async () => {
@@ -386,6 +527,421 @@ describe("client main state, persistence, codex, voice, and block recovery", () 
     expect(document.getElementById("tom-status-desktop")!.classList.contains("hidden")).toBe(true);
     saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     expect(saved.tomMode).toBe(false);
+  });
+
+  it("tracks 1.8s combo window, spawns floating meme text with x3/x5, triggers 5-hit rage, and resets after timeout", async () => {
+    await bootApp();
+    // Mute audio so SFX/TTS run cleanly in jsdom while floating meme text still renders
+    document.getElementById("btn-mute-desktop")!.click();
+
+    const fxLayer = document.getElementById("fx-layer")!;
+    const dangerFlash = document.getElementById("danger-flash")!;
+    const headZone = document.querySelector<HTMLButtonElement>(".hit-zone.zone-head")!;
+
+    // 4 taps spaced 360ms apart (passes 350ms cooldown & stays well within 1.8s combo window)
+    for (let i = 1; i <= 4; i++) {
+      headZone.click();
+      vi.advanceTimersByTime(360);
+    }
+    const memesBeforeRage = Array.from(fxLayer.querySelectorAll<HTMLElement>(".fx-meme-text"));
+    expect(memesBeforeRage.length).toBeGreaterThanOrEqual(2);
+    expect(memesBeforeRage.some((el) => el.textContent?.includes("x3") || el.textContent?.includes("x4"))).toBe(true);
+    expect(memesBeforeRage.some((el) => el.classList.contains("is-rage"))).toBe(false);
+
+    // 5th tap within 1.8s -> triggers 5-hit Red-Hot Rage (红温暴走)
+    headZone.click();
+    expect(dangerFlash.classList.contains("is-flashing")).toBe(true);
+    const rageNode = fxLayer.querySelector<HTMLElement>(".fx-meme-text.is-rage");
+    expect(rageNode).not.toBeNull();
+    expect(rageNode!.textContent).toContain("x5");
+    expect(document.getElementById("speech-meta")!.textContent).toContain("红温暴走");
+
+    // Wait > 3.2s cooldown & > 1.8s window -> next tap resets combo to 1 (no rage)
+    vi.advanceTimersByTime(4000);
+    const fortuneBtn = document.querySelector<HTMLButtonElement>('[data-action="fortune"]')!;
+    fortuneBtn.click();
+    const latestMeme = Array.from(fxLayer.querySelectorAll<HTMLElement>(".fx-meme-text")).at(-1);
+    expect(latestMeme).toBeDefined();
+    expect(latestMeme!.dataset.combo).toBe("1");
+    expect(latestMeme!.classList.contains("is-rage")).toBe(false);
+
+    // Waiting > 1.8s again keeps combo reset at 1
+    vi.advanceTimersByTime(2000);
+    fortuneBtn.click();
+    const afterTimeoutMeme = Array.from(fxLayer.querySelectorAll<HTMLElement>(".fx-meme-text")).at(-1);
+    expect(afterTimeoutMeme).toBeDefined();
+    expect(afterTimeoutMeme!.dataset.combo).toBe("1");
+  });
+
+  it("caps concurrent floating meme text DOM nodes in #fx-layer at 18", async () => {
+    await bootApp();
+    document.getElementById("btn-mute-desktop")!.click();
+
+    const fxLayer = document.getElementById("fx-layer")!;
+    const { spawnFloatingMemeText } = await import("../../src/particles");
+
+    for (let i = 0; i < 25; i++) {
+      spawnFloatingMemeText(fxLayer, 120, 120, `梗${i}`, { comboCount: (i % 5) + 1 });
+    }
+    expect(fxLayer.querySelectorAll(".fx-meme-text").length).toBeLessThanOrEqual(18);
+  });
+
+  it("supports quick-Q&A phone mode with zero /api/chat or /api/tts requests, tomMode exclusivity, and clean teardown", async () => {
+    await bootApp();
+
+    const tomBtn = document.querySelector<HTMLButtonElement>('[data-action="tom"]')!;
+    const callBtn = document.querySelector<HTMLButtonElement>('[data-action="call"]')!;
+    const callPill = document.getElementById("call-stage-pill")!;
+    const tomPill = document.getElementById("tom-stage-pill")!;
+    const hangupBtn = document.getElementById("btn-call-hangup")!;
+
+    // Turn on tomMode first, then enter phone mode -> tomMode automatically turns off
+    tomBtn.click();
+    expect(tomPill.classList.contains("hidden")).toBe(false);
+
+    callBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(false);
+    expect(tomPill.classList.contains("hidden")).toBe(true);
+    expect(tomBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(callBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Verify phone mode is session-only and not persisted to localStorage
+    const savedDuringCall = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    expect(savedDuringCall.callMode).toBeUndefined();
+    expect(savedDuringCall.comboCount).toBeUndefined();
+
+    // Run 5 consecutive quick-call Q&A rounds via quick chips and chat input
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    const starterChips = document.querySelectorAll<HTMLButtonElement>("#starter-row .starter-chip");
+    expect(starterChips.length).toBeGreaterThanOrEqual(4);
+
+    starterChips[0].click();
+    starterChips[1].click();
+    for (let i = 0; i < 3; i++) {
+      chatInput.value = `快问问题 ${i + 1}`;
+      chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    }
+    await flushMicrotasks();
+
+    // Zero /api/chat and zero /api/tts requests during phone mode
+    const apiChatCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/chat"));
+    const apiTtsCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/tts"));
+    expect(apiChatCalls).toHaveLength(0);
+    expect(apiTtsCalls).toHaveLength(0);
+
+    // Hangup button exits call mode and shows hangup line
+    hangupBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(callBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(document.getElementById("speech-meta")!.textContent).toContain("已挂断");
+
+    // Re-enter call mode, then turn on tomMode -> call mode exits automatically
+    callBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(false);
+    tomBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(tomPill.classList.contains("hidden")).toBe(false);
+
+    // Re-enter call mode, trigger 100% block -> call mode hangs up & floating memes clear
+    callBtn.click();
+    expect(callPill.classList.contains("hidden")).toBe(false);
+    const qianyiBtn = document.querySelector<HTMLButtonElement>('[data-action="qianyi"]')!;
+    for (let i = 0; i < 5; i++) {
+      qianyiBtn.click();
+      vi.advanceTimersByTime(360);
+    }
+    expect(document.getElementById("block-overlay")!.classList.contains("hidden")).toBe(false);
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("fx-layer")!.querySelectorAll(".fx-meme-text")).toHaveLength(0);
+
+    // Reset clears everything cleanly (via inline confirmation)
+    document.getElementById("btn-reset")!.click();
+    document.getElementById("btn-reset-confirm")!.click();
+    expect(callPill.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("fx-layer")!.querySelectorAll(".fx-meme-text")).toHaveLength(0);
+  });
+
+  it("locks mutating controls during /api/chat while keeping non-mutating utilities usable", async () => {
+    let resolveChat!: (res: Response) => void;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/chat")) {
+        return await new Promise<Response>((resolve) => {
+          resolveChat = resolve;
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    await bootApp();
+
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+    const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
+    const fortuneBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="fortune"]')!;
+    const codexBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="codex"]')!;
+    const starterChip = document.querySelector<HTMLButtonElement>("#starter-row .starter-chip")!;
+    const headZone = document.querySelector<HTMLButtonElement>('#char-rig .hit-zone[data-zone="head"]')!;
+
+    chatInput.value = "今天行情怎么样";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flushMicrotasks();
+
+    // Busy phase: chatting
+    expect(document.getElementById("app")!.dataset.interactionPhase).toBe("chatting");
+    expect(document.getElementById("speech-typing")!.classList.contains("hidden")).toBe(false);
+    expect(btnSend.disabled).toBe(true);
+    expect(btnMic.disabled).toBe(true);
+    expect(fortuneBtn.disabled).toBe(true);
+    expect(fortuneBtn.getAttribute("aria-disabled")).toBe("true");
+    expect(starterChip.disabled).toBe(true);
+    expect(starterChip.getAttribute("aria-disabled")).toBe("true");
+    expect(headZone.disabled).toBe(true);
+    expect(headZone.getAttribute("aria-disabled")).toBe("true");
+
+    // Non-mutating utilities remain enabled during busy state
+    expect(codexBtn.disabled).toBe(false);
+    document.getElementById("btn-mute-desktop")!.click();
+    expect(document.getElementById("mute-label-desktop")!.textContent).toBe("静音");
+
+    document.getElementById("btn-drawer-desktop")!.click();
+    expect(document.getElementById("app")!.classList.contains("drawer-collapsed")).toBe(true);
+    document.getElementById("btn-drawer-desktop")!.click();
+    expect(document.getElementById("app")!.classList.contains("drawer-collapsed")).toBe(false);
+
+    // Codex modal can be opened and searched while busy, but quote cards are disabled
+    codexBtn.click();
+    expect(document.getElementById("codex-modal")!.classList.contains("hidden")).toBe(false);
+    const quoteCard = document.querySelector<HTMLButtonElement>("#codex-grid .quote-card")!;
+    expect(quoteCard.disabled).toBe(true);
+    expect(quoteCard.getAttribute("aria-disabled")).toBe("true");
+    quoteCard.click();
+    expect(document.getElementById("speech-typing")!.classList.contains("hidden")).toBe(false);
+    document.getElementById("btn-close-codex")!.click();
+
+    // Attempting prop or touch clicks while busy does not change mood/risk or typing bubble
+    fortuneBtn.click();
+    headZone.click();
+    expect(document.getElementById("mood-bar-role")!.getAttribute("aria-valuenow")).toBe("65");
+    expect(document.getElementById("risk-bar-role")!.getAttribute("aria-valuenow")).toBe("15");
+    expect(document.getElementById("speech-typing")!.classList.contains("hidden")).toBe(false);
+
+    // Resolve chat response -> returns to idle and re-enables controls
+    resolveChat(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          reply: "别问，问就是吃面。",
+          emotion: "annoyed",
+          moodDelta: -2,
+          blockRiskDelta: 0,
+          fallback: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(document.getElementById("app")!.dataset.interactionPhase).toBe("idle");
+    expect(btnSend.disabled).toBe(false);
+    expect(btnMic.disabled).toBe(false);
+    expect(fortuneBtn.disabled).toBe(false);
+    expect(starterChip.disabled).toBe(false);
+    expect(headZone.disabled).toBe(false);
+    expect(document.getElementById("speech-text")!.textContent).toBe("别问，问就是吃面。");
+  });
+
+  it("marks failed chat messages, restores draft, filters history, and retries in place without duplication", async () => {
+    const chatRequests: Array<{ message: string; history: Array<{ role: string; content: string }> }> = [];
+    let attempt = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/private-avatar/status")) {
+        return new Response(JSON.stringify({ unlocked: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/chat")) {
+        attempt += 1;
+        const payload = JSON.parse(String(init?.body ?? "{}")) as {
+          message: string;
+          history: Array<{ role: string; content: string }>;
+        };
+        chatRequests.push(payload);
+        if (attempt === 1) {
+          return new Response(JSON.stringify({ ok: false, error: "upstream_timeout" }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            reply: `收到：${payload.message}`,
+            emotion: "talk",
+            moodDelta: 2,
+            blockRiskDelta: 0,
+            fallback: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    await bootApp();
+
+    const chatInput = document.getElementById("chat-input") as HTMLInputElement;
+    const chatForm = document.getElementById("chat-form") as HTMLFormElement;
+
+    // 1. Send free-text message that fails (must not match a local starter prompt)
+    chatInput.value = "今天大盘红了还是绿了？";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    // Draft restored to empty chatInput, failed row & retry button rendered
+    expect(chatInput.value).toBe("今天大盘红了还是绿了？");
+    const failedRow = document.querySelector<HTMLDivElement>("#chat-list .msg-row.user.is-failed")!;
+    expect(failedRow).not.toBeNull();
+    expect(failedRow.querySelector(".wx-excl-failed")).not.toBeNull();
+    expect(failedRow.querySelector(".msg-failed-hint")!.textContent).toBe("发送失败，未计入对话");
+    const retryBtn = failedRow.querySelector<HTMLButtonElement>(".msg-retry-btn")!;
+    expect(retryBtn.textContent).toBe("重发");
+
+    // Clicking failed bubble restores text even if input was changed
+    chatInput.value = "别的草稿";
+    failedRow.querySelector<HTMLDivElement>(".msg-bubble")!.click();
+    expect(chatInput.value).toBe("今天大盘红了还是绿了？");
+
+    // 2. Sending another message excludes the failed message from API history
+    chatInput.value = "换个话题聊聊";
+    chatForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(chatRequests).toHaveLength(2);
+    expect(chatRequests[1].message).toBe("换个话题聊聊");
+    expect(chatRequests[1].history.some((m) => m.content === "今天大盘红了还是绿了？")).toBe(false);
+
+    // 3. Click inline retry on the failed message -> retries in place without duplicating user entry
+    const retryBtnAfter = document.querySelector<HTMLButtonElement>(
+      "#chat-list .msg-row.user.is-failed .msg-retry-btn",
+    )!;
+    retryBtnAfter.click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(chatRequests).toHaveLength(3);
+    expect(chatRequests[2].message).toBe("今天大盘红了还是绿了？");
+    expect(chatRequests[2].history.some((m) => m.content === "今天大盘红了还是绿了？")).toBe(false);
+    expect(document.querySelectorAll("#chat-list .msg-row.user.is-failed")).toHaveLength(0);
+
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
+    const matchingUserMsgs = saved.messages.filter(
+      (m: { role: string; content: string }) => m.role === "user" && m.content === "今天大盘红了还是绿了？",
+    );
+    expect(matchingUserMsgs).toHaveLength(1);
+    expect(matchingUserMsgs[0].status).toBe("sent");
+  });
+
+  it("enforces 350ms cooldown on handleAction and handleTouchZone and caps fxLayer particles", async () => {
+    await bootApp();
+
+    const fortuneBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="fortune"]')!;
+    const fxLayer = document.getElementById("fx-layer")!;
+    const headZone = document.querySelector<HTMLButtonElement>('#char-rig .hit-zone[data-zone="head"]')!;
+
+    // Rapid clicks within 350ms only trigger once
+    const initialMsgCount = document.getElementById("chat-list")!.children.length;
+    for (let i = 0; i < 5; i++) {
+      fortuneBtn.click();
+    }
+    const afterBurstCount = document.getElementById("chat-list")!.children.length;
+    // 1 system log + 1 assistant reply = +2
+    expect(afterBurstCount - initialMsgCount).toBe(2);
+    expect(fxLayer.childElementCount).toBeLessThanOrEqual(48);
+
+    // After 360ms cooldown expires, next click fires again
+    vi.advanceTimersByTime(360);
+    fortuneBtn.click();
+    expect(document.getElementById("chat-list")!.children.length - afterBurstCount).toBe(2);
+    expect(fxLayer.childElementCount).toBeLessThanOrEqual(48);
+
+    // Rapid touch zone clicks within 350ms only trigger once
+    const beforeTouchCount = document.getElementById("chat-list")!.children.length;
+    headZone.click();
+    headZone.click();
+    headZone.click();
+    expect(document.getElementById("chat-list")!.children.length - beforeTouchCount).toBe(1);
+
+    vi.advanceTimersByTime(360);
+    headZone.click();
+    expect(document.getElementById("chat-list")!.children.length - beforeTouchCount).toBe(2);
+  });
+
+  it("locks controls during Talking Tom playback and unlocks when playback finishes", async () => {
+    const audioModule = await import("../../src/audio");
+    let finishPlayback!: () => void;
+
+    vi.spyOn(audioModule.AudioEngine.prototype, "startRecording").mockResolvedValue({
+      stop: async () => ({
+        wavBlob: new Blob(["wav"], { type: "audio/wav" }),
+        audioBuffer: { duration: 1.2 } as AudioBuffer,
+      }),
+      cancel: () => {},
+    });
+    vi.spyOn(audioModule.AudioEngine.prototype, "playTalkingTomRepeat").mockImplementation(
+      (_buffer, _onPulse, onEnd) => {
+        finishPlayback = onEnd;
+      },
+    );
+
+    await bootApp();
+
+    // Enable Talking Tom mode
+    const tomBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="tom"]')!;
+    const fortuneBtn = document.querySelector<HTMLButtonElement>('#action-grid-desktop [data-action="fortune"]')!;
+    const btnMic = document.getElementById("btn-mic") as HTMLButtonElement;
+    const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
+
+    tomBtn.click();
+    // Start recording
+    btnMic.click();
+    await flushMicrotasks();
+    // Stop recording -> starts Talking Tom playback
+    btnMic.click();
+    await flushMicrotasks();
+
+    expect(document.getElementById("app")!.dataset.interactionPhase).toBe("tom_playback");
+    expect(btnSend.disabled).toBe(true);
+    expect(btnMic.disabled).toBe(true);
+    expect(fortuneBtn.disabled).toBe(true);
+    expect(document.getElementById("speech-text")!.textContent).toBe("（学舌复读中…）");
+
+    // Clicking prop during playback does not overwrite bubble
+    fortuneBtn.click();
+    expect(document.getElementById("speech-text")!.textContent).toBe("（学舌复读中…）");
+
+    // Complete playback -> returns to idle
+    finishPlayback();
+    await flushMicrotasks();
+
+    expect(document.getElementById("app")!.dataset.interactionPhase).toBe("idle");
+    expect(btnSend.disabled).toBe(false);
+    expect(btnMic.disabled).toBe(false);
+    expect(fortuneBtn.disabled).toBe(false);
   });
 
   it("updates #voice-popover-desc accurately from /api/health models.tts", async () => {

@@ -1,0 +1,45 @@
+# main 分支更新后自动同步开放 PR 分支工作流
+# 当 main 分支收到新的 push 提交或手动触发时，按创建时间从旧到新依次为所有同仓库非 Draft 开放 PR
+# 合入最新 main；遇到合并冲突（HTTP 422）或其他非致命冲突时优雅记录中文日志并跳过。
+name: 同步开放 PR 分支
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# 遵循最小权限原则：仅授予更新 PR 分支与操作 PR 所需权限
+permissions:
+  contents: write
+  pull-requests: write
+
+# 串行同步同一仓库的开放 PR，避免连续 push 到 main 时并发更新同一分支
+concurrency:
+  group: sync-open-prs-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  sync-open-prs:
+    name: 同步开放 PR 分支至最新 main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 严格仅检出仓库默认分支（main）中的受信任脚本，严禁检出或执行任何 Fork/PR 分支代码
+      - name: 检出受信任的默认分支脚本
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          persist-credentials: false
+
+      - name: 配置 Node.js 环境
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: 依次同步所有符合条件的开放 PR 分支
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: node .github/scripts/pr-automation.mjs sync-open-prs
