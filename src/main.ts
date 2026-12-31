@@ -5,7 +5,7 @@ import {
   type TtsState,
 } from "./audio";
 import { setupStage } from "./avatar/controls";
-import type { Accessories } from "./avatar/types";
+import type { Accessories, ReactionCue } from "./avatar/types";
 import personaClientRaw from "./data/persona_client_pack.json";
 import {
   clearFloatingMemeTexts,
@@ -59,7 +59,7 @@ const DEFAULT_PERSISTED: PersistedState = {
   tomMode: false,
   drawerCollapsed: false,
   lastRejectedMsg: "前姨在干嘛呢？",
-  accessories: { hat: true, glasses: true },
+  accessories: { hat: true, glasses: true, bag: true },
 };
 
 function makeId(): string {
@@ -105,6 +105,7 @@ function loadState(): PersistedState {
       accessories: {
         hat: parsed.accessories?.hat !== false,
         glasses: parsed.accessories?.glasses !== false,
+        bag: parsed.accessories?.bag !== false,
       },
     };
   } catch {
@@ -668,6 +669,7 @@ function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
     endCallMode({ playHangupLine: false, silent: true });
     resetComboState(true);
     audio.playBlockAlarm();
+    stageManager.triggerReaction("blocked");
     appendMessage({
       role: "system",
       content: "消息已发出，但被对方拒收了。",
@@ -1112,6 +1114,7 @@ function performReaction(
     fx?: "coin" | "milktea" | "danger" | "sparkle";
     logPrefix?: string;
     autoRevertMs?: number;
+    reactionCue?: ReactionCue;
     staticOnly?: boolean;
   },
 ): void {
@@ -1129,6 +1132,9 @@ function performReaction(
   }
 
   stageManager.triggerTapBounce();
+  if (options?.reactionCue) {
+    stageManager.triggerReaction(options.reactionCue);
+  }
   setEmotion(item.emotion, options?.autoRevertMs ?? 4800);
   updateSpeechBubble(item.text, options?.meta ?? null);
 
@@ -1170,6 +1176,7 @@ function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): voi
 
   if (persisted.blockRisk >= 100) {
     audio.playBlockAlarm();
+    stageManager.triggerReaction("blocked");
     showToast("已经被拉黑了，先递杯奶茶求放出。");
     return;
   }
@@ -1183,9 +1190,16 @@ function handleTouchZone(zone: TouchZone, clientX: number, clientY: number): voi
     return;
   }
 
+  let reactionCue: ReactionCue | undefined;
+  if (zone === "face") {
+    const rect = stage.getBoundingClientRect();
+    const midX = rect.width > 0 ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    reactionCue = clientX < midX ? "pokeLeft" : "pokeRight";
+  }
+
   const pool = persona.touchReactions[zone];
   const picked = pickNonRepeating(pool, `touch:${zone}`, pickTracker);
-  performReaction(picked, { autoRevertMs: 4200 });
+  performReaction(picked, { autoRevertMs: 4200, reactionCue });
 }
 
 // ---------- Core Actions ----------
@@ -1238,10 +1252,10 @@ function handleAction(action: string): void {
 
   if (action === "fortune") {
     const picked = pickNonRepeating(persona.actionReactions.fortune, "act:fortune", pickTracker);
-    performReaction(picked, { fx: "coin", logPrefix: "你对着财神墙撒了一波金币雨" });
+    performReaction(picked, { fx: "coin", logPrefix: "你对着财神墙撒了一波金币雨", reactionCue: "fortune" });
   } else if (action === "milktea") {
     const picked = pickNonRepeating(persona.actionReactions.milktea, "act:milktea", pickTracker);
-    performReaction(picked, { fx: "milktea", logPrefix: "你转了 ￥20.00 请向前喝奶茶" });
+    performReaction(picked, { fx: "milktea", logPrefix: "你转了 ￥20.00 请向前喝奶茶", reactionCue: "milktea" });
   } else if (action === "quote") {
     const picked = pickNonRepeating(persona.iconicQuotes, "act:quote", pickTracker);
     performQuote(picked);
@@ -1256,6 +1270,7 @@ function handleAction(action: string): void {
       fx: "danger",
       logPrefix: "你作死喊了一声：前姨",
       autoRevertMs: 5500,
+      reactionCue: "callQianyi",
     });
   }
 }
@@ -1270,6 +1285,7 @@ function handleUnblock(): void {
   spawnMilkTeaRain(fxLayer, 14);
   audio.playMilkTea();
   stageManager.triggerTapBounce();
+  stageManager.triggerReaction("milktea");
   setEmotion(picked.emotion, 5000);
   updateSpeechBubble(picked.text, "递上 ￥20.00 奶茶认错成功");
 

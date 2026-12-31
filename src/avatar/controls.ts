@@ -77,10 +77,14 @@ export function setupStage(
     camera.classList.toggle("hidden", !capabilities?.orbitCamera);
     reset.classList.toggle("hidden", !capabilities?.orbitCamera);
     items.classList.toggle("hidden", !capabilities?.accessories);
+    const available = capabilities?.availableAccessories;
     for (const button of items.querySelectorAll("button")) {
       const key = button.dataset.accessory as Accessory;
+      const supported = available ? available.includes(key) : key !== "bag";
+      button.classList.toggle("hidden", !supported);
       button.setAttribute("aria-pressed", String(accessories[key]));
-      button.title = (accessories[key] ? "摘下" : "戴上") + button.getAttribute("aria-label");
+      const action = accessories[key] ? "摘下" : key === "bag" ? "背上" : "戴上";
+      button.title = action + button.getAttribute("aria-label");
     }
     for (const button of camera.querySelectorAll("button")) {
       button.setAttribute("aria-pressed", String(button.dataset.cameraPreset === preset));

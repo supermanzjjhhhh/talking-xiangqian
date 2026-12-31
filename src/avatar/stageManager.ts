@@ -1,5 +1,5 @@
 import type { Emotion } from "../types";
-import type { Accessories, AvatarAdapter, AvatarCallbacks, CameraPreset } from "./types";
+import type { Accessories, AvatarAdapter, AvatarCallbacks, CameraPreset, ReactionCue } from "./types";
 
 // A mounting adapter already owns the host, but receives state only when ready.
 export class StageManager {
@@ -11,7 +11,7 @@ export class StageManager {
   private mouth: [boolean, number?] = [false, 0];
   private repeating = false;
   private blocked = false;
-  private accessories: Accessories = { hat: true, glasses: true };
+  private accessories: Accessories = { hat: true, glasses: true, bag: true };
 
   constructor(private readonly host: HTMLElement, private readonly callbacks: AvatarCallbacks) {}
 
@@ -80,6 +80,7 @@ export class StageManager {
   setCameraPreset(preset: CameraPreset) { this.active?.setCameraPreset?.(preset); }
   resetOrbit() { this.active?.resetOrbit?.(); }
   triggerTapBounce() { this.active?.triggerTapBounce(); }
+  triggerReaction(cue: ReactionCue) { this.active?.triggerReaction?.(cue); }
 
   dispose() {
     this.generation++;

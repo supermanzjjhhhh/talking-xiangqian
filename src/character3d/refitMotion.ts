@@ -1,13 +1,180 @@
 import * as THREE from "three";
-import type { MotionState } from "./types";
+import type { ReactionCue } from "../avatar/types";
+import type { MotionState, ReactionMotion } from "./types";
 
 const expressions = {
-  idle:      { smile: 0,    left: 0,    right: 0,    pitch: 0,      roll: 0 },
-  talk:      { smile: 0.12, left: 0.08, right: 0.08, pitch: 0.008,  roll: -0.009 },
-  laugh:     { smile: 0.72, left: 0.19, right: 0.17, pitch: -0.026, roll: 0.025 },
-  annoyed:   { smile: 0,    left: 0.02, right: 0.23, pitch: 0.032,  roll: -0.031 },
-  surprised: { smile: 0,    left: 0.72, right: 0.72, pitch: -0.033, roll: 0 },
+  idle:      { smile: 0,    left: 0,    right: 0,    pitch: 0,      roll: 0,      frown: 0,    squint: 0,    pout: 0 },
+  talk:      { smile: 0.12, left: 0.08, right: 0.08, pitch: 0.008,  roll: -0.009, frown: 0,    squint: 0.04, pout: 0 },
+  laugh:     { smile: 0.72, left: 0.19, right: 0.17, pitch: -0.026, roll: 0.025,  frown: 0,    squint: 0.36, pout: 0 },
+  annoyed:   { smile: 0,    left: 0.02, right: 0.23, pitch: 0.032,  roll: -0.031, frown: 0.72, squint: 0.56, pout: 0.32 },
+  surprised: { smile: 0,    left: 0.72, right: 0.72, pitch: -0.033, roll: 0,      frown: 0,    squint: 0,    pout: 0 },
 } satisfies Record<MotionState["emotion"], object>;
+
+const OPTIONAL_CHANNELS = [
+  "frown_L",
+  "frown_R",
+  "pout",
+  "squint_L",
+  "squint_R",
+  "cheekPuff",
+] as const;
+
+type OptionalChannel = (typeof OPTIONAL_CHANNELS)[number];
+
+interface ReactionOffsets {
+  headPitch: number;
+  headYaw: number;
+  headRoll: number;
+  chestPitch: number;
+  chestYaw: number;
+  chestRoll: number;
+  eyePitch: number;
+  eyeYaw: number;
+  smile: number;
+  browL: number;
+  browR: number;
+  frownL: number;
+  frownR: number;
+  squintL: number;
+  squintR: number;
+  pout: number;
+  cheekPuff: number;
+}
+
+const ZERO_OFFSETS: ReactionOffsets = {
+  headPitch: 0, headYaw: 0, headRoll: 0,
+  chestPitch: 0, chestYaw: 0, chestRoll: 0,
+  eyePitch: 0, eyeYaw: 0,
+  smile: 0, browL: 0, browR: 0,
+  frownL: 0, frownR: 0, squintL: 0, squintR: 0, pout: 0, cheekPuff: 0,
+};
+
+export const REACTION_DURATIONS: Record<ReactionCue, number> = {
+  callQianyi: 1.35,
+  blocked: 1.6,
+  milktea: 1.3,
+  fortune: 1.4,
+  pokeLeft: 0.85,
+  pokeRight: 0.85,
+};
+
+/** Smooth attack-decay envelope peaking near the start and fading to 0 at duration. */
+function envelope(elapsed: number, duration: number, attack = 0.08): number {
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= duration) return 0;
+  const rise = attack > 0 ? Math.min(1, elapsed / attack) : 1;
+  const u = Math.max(0, (elapsed - attack) / Math.max(duration - attack, 0.001));
+  const fall = Math.pow(1 - u, 1.8);
+  return rise * fall;
+}
+
+function evaluateReaction(reaction: ReactionMotion | null | undefined): ReactionOffsets {
+  if (!reaction) return ZERO_OFFSETS;
+  const { cue, elapsed } = reaction;
+  const duration = REACTION_DURATIONS[cue];
+  const env = envelope(elapsed, duration);
+  if (env <= 0) return ZERO_OFFSETS;
+
+  switch (cue) {
+    case "callQianyi": {
+      // Rapid dismissive head shake + upward eye roll + frown/squint
+      const shake = Math.sin(elapsed * 18.5) * env;
+      return {
+        ...ZERO_OFFSETS,
+        headPitch: -0.045 * env,
+        headYaw: 0.24 * shake,
+        headRoll: -0.085 * env + 0.05 * shake,
+        chestPitch: -0.028 * env,
+        chestYaw: 0.045 * shake,
+        eyePitch: -0.14 * env,
+        eyeYaw: 0.08 * env - 0.05 * shake,
+        frownL: 0.85 * env,
+        frownR: 0.85 * env,
+        squintL: 0.72 * env,
+        squintR: 0.72 * env,
+        pout: 0.42 * env,
+      };
+    }
+    case "blocked": {
+      // Cold turn-away + sharp glare + heavy frown/pout
+      return {
+        ...ZERO_OFFSETS,
+        headPitch: 0.042 * env,
+        headYaw: -0.23 * env,
+        headRoll: -0.075 * env,
+        chestPitch: 0.018 * env,
+        chestYaw: -0.075 * env,
+        eyePitch: -0.085 * env,
+        eyeYaw: 0.13 * env,
+        frownL: 0.95 * env,
+        frownR: 0.95 * env,
+        squintL: 0.78 * env,
+        squintR: 0.78 * env,
+        pout: 0.55 * env,
+      };
+    }
+    case "pokeLeft":
+    case "pokeRight": {
+      // Dodge away from the poked cheek, then glare back with eyes
+      const dir = cue === "pokeLeft" ? 1 : -1;
+      const dodge = envelope(elapsed, 0.55, 0.05);
+      const glare = envelope(Math.max(0, elapsed - 0.12), 0.73, 0.09);
+      return {
+        ...ZERO_OFFSETS,
+        headPitch: -0.04 * dodge,
+        headYaw: dir * 0.21 * dodge,
+        headRoll: -dir * 0.11 * dodge,
+        chestYaw: dir * 0.05 * dodge,
+        chestRoll: -dir * 0.03 * dodge,
+        eyePitch: -0.04 * glare,
+        eyeYaw: -dir * 0.15 * glare,
+        frownL: 0.6 * glare,
+        frownR: 0.6 * glare,
+        squintL: (cue === "pokeRight" ? 0.75 : 0.35) * dodge,
+        squintR: (cue === "pokeLeft" ? 0.75 : 0.35) * dodge,
+        pout: 0.38 * glare,
+        cheekPuff: 0.45 * dodge,
+      };
+    }
+    case "milktea": {
+      // Happy double nod + warm eye crinkle & smile boost
+      const doubleNod = Math.sin(elapsed * 10.5) * env;
+      const sway = Math.sin(elapsed * 5.2) * env;
+      return {
+        ...ZERO_OFFSETS,
+        headPitch: 0.11 * doubleNod - 0.02 * env,
+        headYaw: 0.04 * sway,
+        headRoll: 0.065 * sway,
+        chestPitch: 0.022 * doubleNod,
+        eyePitch: -0.02 * env,
+        smile: 0.35 * env,
+        browL: 0.14 * env,
+        browR: 0.14 * env,
+        squintL: 0.45 * env,
+        squintR: 0.45 * env,
+      };
+    }
+    case "fortune": {
+      // Excited upward glance + joyful bouncy head sway
+      const bounce = Math.sin(elapsed * 8.5) * env;
+      const sway = Math.sin(elapsed * 6.2) * env;
+      return {
+        ...ZERO_OFFSETS,
+        headPitch: -0.07 * env + 0.035 * bounce,
+        headYaw: 0.095 * sway,
+        headRoll: 0.08 * bounce,
+        chestPitch: -0.025 * env,
+        chestRoll: 0.025 * bounce,
+        eyePitch: -0.105 * env,
+        eyeYaw: 0.05 * sway,
+        smile: 0.32 * env,
+        browL: 0.35 * env,
+        browR: 0.35 * env,
+        squintL: 0.2 * env,
+        squintR: 0.2 * env,
+      };
+    }
+  }
+}
 
 function clamp(value: number, min = 0) {
   return Number.isFinite(value) ? THREE.MathUtils.clamp(value, min, 1) : 0;
@@ -148,6 +315,17 @@ export function createRefitMotion(root: THREE.Object3D) {
   const initial = channels.map(name => weights[keys[name]]);
   if (initial.some(value => value === undefined)) throw new Error("Incomplete refit face rig");
 
+  const optionalEntries = OPTIONAL_CHANNELS
+    .filter((name): name is OptionalChannel => keys[name] !== undefined && weights[keys[name]] !== undefined)
+    .map(name => [name, keys[name], weights[keys[name]]] as const);
+  const optionalIndex = new Map<OptionalChannel, number>(
+    optionalEntries.map(([name, index]) => [name, index]),
+  );
+  function setOptional(name: OptionalChannel, value: number) {
+    const index = optionalIndex.get(name);
+    if (index !== undefined) weights[index] = clamp(value);
+  }
+
   const rotation = new THREE.Euler(0, 0, 0, "YXZ");
   function bindBone(name: string) {
     // GLTFLoader removes the dots in eye.L / eye.R.
@@ -166,7 +344,10 @@ export function createRefitMotion(root: THREE.Object3D) {
   const eyes = [bindBone("eye.L"), bindBone("eye.R")];
   const left = bindLashes(root, skin, "L"), right = bindLashes(root, skin, "R");
 
-  const pose = { smile: 0, browL: 0, browR: 0, tap: 0, pitch: 0, yaw: 0, roll: 0 };
+  const pose = {
+    smile: 0, browL: 0, browR: 0, tap: 0, pitch: 0, yaw: 0, roll: 0,
+    frown: 0, squint: 0, pout: 0,
+  };
   const previous = { ...pose };
   let lastTime = Infinity, blend = 1, disposed = false;
   function smooth(channel: keyof typeof pose, target: number) {
@@ -190,10 +371,14 @@ export function createRefitMotion(root: THREE.Object3D) {
       const blink = clamp(state.blink);
       const mood = expressions[state.isBlocked ? "annoyed" : state.emotion];
       const repeat = state.isTomRepeating && !state.isBlocked;
+      const rx = evaluateReaction(state.reaction);
       const tap = smooth("tap", clamp(state.tapImpulse));
-      const smile = smooth("smile", mood.smile + (repeat ? 0.08 : 0));
-      const browL = smooth("browL", mood.left + tap * 0.12);
-      const browR = smooth("browR", mood.right + tap * 0.12);
+      const smile = clamp(smooth("smile", mood.smile + (repeat ? 0.08 : 0)) + rx.smile);
+      const browL = clamp(smooth("browL", mood.left + tap * 0.12) + rx.browL);
+      const browR = clamp(smooth("browR", mood.right + tap * 0.12) + rx.browR);
+      const baseFrown = smooth("frown", mood.frown + (state.isBlocked ? 0.18 : 0));
+      const baseSquint = smooth("squint", mood.squint + (state.isBlocked ? 0.15 : 0));
+      const basePout = smooth("pout", mood.pout + (state.isBlocked ? 0.18 : 0));
 
       // Audio and eyelid envelopes arrive smoothed by the caller.
       weights[keys.jawOpen] = clamp(state.mouthOpen);
@@ -201,25 +386,34 @@ export function createRefitMotion(root: THREE.Object3D) {
       weights[keys.blink_L] = weights[keys.blink_R] = blink;
       weights[keys.browUp_L] = browL;
       weights[keys.browUp_R] = browR;
+      setOptional("frown_L", baseFrown + rx.frownL);
+      setOptional("frown_R", baseFrown + rx.frownR);
+      setOptional("squint_L", baseSquint + rx.squintL);
+      setOptional("squint_R", baseSquint + rx.squintR);
+      setOptional("pout", basePout + rx.pout);
+      setOptional("cheekPuff", rx.cheekPuff);
       left?.update(blink, browL);
       right?.update(blink, browR);
 
       // The corneas are wider than deep. Allow a small retraction on lateral
       // gaze and closure, keeping the rotation centered on each eye bone.
       const inset = 0.00075 * x * x + 0.0007 * blink;
-      for (const eye of eyes) eye(-0.095 * y, 0.15 * x, 0, inset);
+      const eyePitch = THREE.MathUtils.clamp(-0.095 * y + rx.eyePitch, -0.22, 0.14);
+      const eyeYaw = THREE.MathUtils.clamp(0.15 * x + rx.eyeYaw, -0.24, 0.24);
+      for (const eye of eyes) eye(eyePitch, eyeYaw, 0, inset);
 
       const breath = Math.sin(1.54 * t + 0.12 * Math.sin(0.5 * t));
       const sway = Math.sin(0.73 * t);
       const speech = state.isSpeaking ? 0.009 * Math.sin(4.7 * t) : 0;
+      const blockedYaw = state.isBlocked ? -0.09 : 0;
       const pitch = smooth("pitch", mood.pitch - 0.061 * y + speech);
-      const yaw = smooth("yaw", 0.105 * x);
+      const yaw = smooth("yaw", 0.105 * x + blockedYaw);
       const roll = smooth("roll", mood.roll + (repeat ? 0.024 : 0));
-      const nod = pitch + 0.007 * Math.sin(1.16 * t) - 0.032 * tap;
-      const turn = yaw + 0.009 * sway;
-      const tilt = roll + 0.006 * Math.sin(0.91 * t) + 0.015 * tap;
-      spine(0.003 * breath, 0, 0.002 * sway);
-      chest(-0.006 * breath - 0.006 * tap, 0.003 * sway, 0);
+      const nod = pitch + 0.007 * Math.sin(1.16 * t) - 0.032 * tap + rx.headPitch;
+      const turn = yaw + 0.009 * sway + rx.headYaw;
+      const tilt = roll + 0.006 * Math.sin(0.91 * t) + 0.015 * tap + rx.headRoll;
+      spine(0.003 * breath + rx.chestPitch * 0.35, rx.chestYaw * 0.35, 0.002 * sway + rx.chestRoll * 0.35);
+      chest(-0.006 * breath - 0.006 * tap + rx.chestPitch * 0.65, 0.003 * sway + rx.chestYaw * 0.65, rx.chestRoll * 0.65);
       neck(nod * 0.3, turn * 0.35, tilt * 0.3);
       head(nod * 0.7, turn * 0.65, tilt * 0.7);
     },
@@ -227,6 +421,7 @@ export function createRefitMotion(root: THREE.Object3D) {
       if (disposed) return;
       disposed = true;
       channels.forEach((name, i) => { weights[keys[name]] = initial[i]; });
+      for (const [, index, value] of optionalEntries) weights[index] = value;
       for (const rotate of [spine, chest, neck, head]) rotate(0, 0, 0);
       for (const eye of eyes) eye(0, 0, 0, 0);
       left?.dispose();
