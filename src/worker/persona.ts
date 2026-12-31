@@ -1,5 +1,6 @@
 import rawPack from "../data/persona_game_pack.json";
 import rawCorpusPool from "../data/persona_corpus_pool.json";
+import { resolveActiveSeasonalPack } from "../seasonal";
 import type {
   BeijingPeriod,
   ChatTurn,
@@ -12,6 +13,7 @@ import type {
   PersonaClientPack,
   PersonaCorpusPool,
   PersonaPack,
+  SeasonalPack,
   TimeContext,
   UserProfileSummary,
 } from "../types";
@@ -114,7 +116,7 @@ export interface ValidatedChatInput {
   userProfileSummary?: UserProfileSummary;
 }
 
-export interface ChatPromptContextOptions {
+export interface ChatPromptContextOptions extends SeasonalPromptOptions {
   timeContext?: TimeContext;
   userProfileSummary?: UserProfileSummary;
 }
@@ -402,6 +404,39 @@ const corpusBigramIdf = new Map<string, number>();
   }
 }
 
+export interface SeasonalPromptOptions {
+  now?: Date;
+  seasonalDate?: string | null;
+  seasonalPack?: SeasonalPack | null;
+}
+
+function getEffectiveBoostKeywords(pack?: SeasonalPack | null): string[] {
+  if (!pack || pack.boostKeywords.length === 0) {
+    return BOOST_KEYWORDS;
+  }
+  const seen = new Set(BOOST_KEYWORDS.map((kw) => kw.toLowerCase()));
+  const merged = [...BOOST_KEYWORDS];
+  for (const kw of pack.boostKeywords) {
+    const trimmed = kw.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    merged.push(trimmed);
+  }
+  return merged;
+}
+
+function resolveSeasonalForWorker(options?: SeasonalPromptOptions): SeasonalPack | null {
+  if (options && "seasonalPack" in options && options.seasonalPack !== undefined) {
+    return options.seasonalPack;
+  }
+  return resolveActiveSeasonalPack({
+    now: options?.now,
+    overrideDate: options?.seasonalDate,
+  });
+}
+
 export function retrieveCorpusContext(
   message: string,
   options?: {
@@ -410,12 +445,18 @@ export function retrieveCorpusContext(
     maxThreads?: number;
     recentHistory?: ChatTurn[];
     excludeNormTexts?: Set<string>;
+    seasonalPack?: SeasonalPack | null;
   },
 ): { lines: CorpusPoolLine[]; pairs: CorpusPoolPair[]; threads: CorpusPoolThread[] } {
   const maxLines = options?.maxLines ?? 5;
   const maxPairs = options?.maxPairs ?? 2;
   const maxThreads = options?.maxThreads ?? 0;
   const excluded = options?.excludeNormTexts;
+  const activePack =
+    options && "seasonalPack" in options && options.seasonalPack !== undefined
+      ? options.seasonalPack
+      : resolveActiveSeasonalPack();
+  const boostKeywords = getEffectiveBoostKeywords(activePack);
   const lower = message.toLowerCase();
   const msgBigrams = buildCorpusBigrams(message);
   const historyBigrams = new Set<string>();
@@ -429,14 +470,14 @@ export function retrieveCorpusContext(
   if (
     msgBigrams.size === 0 &&
     historyBigrams.size === 0 &&
-    !BOOST_KEYWORDS.some((kw) => lower.includes(kw.toLowerCase()))
+    !boostKeywords.some((kw) => lower.includes(kw.toLowerCase()))
   ) {
     return { lines: [], pairs: [], threads: [] };
   }
 
-  const matchedBoosts = BOOST_KEYWORDS.filter((kw) => lower.includes(kw.toLowerCase())).map((kw) =>
-    kw.toLowerCase(),
-  );
+  const matchedBoosts = boostKeywords
+    .filter((kw) => lower.includes(kw.toLowerCase()))
+    .map((kw) => kw.toLowerCase());
 
   const scoredThreads: Array<{ item: CorpusPoolThread; normAssts: string[]; score: number }> = [];
   if (maxThreads > 0 && indexedPoolThreads.length > 0) {
@@ -551,7 +592,13 @@ export function retrieveCorpusContext(
 export function retrieveRelevantQuotes(
   message: string,
   topK = 5,
+  options?: { seasonalPack?: SeasonalPack | null },
 ): { quotes: IconicQuote[]; fewShots: FewShotExample[] } {
+  const activePack =
+    options && "seasonalPack" in options && options.seasonalPack !== undefined
+      ? options.seasonalPack
+      : resolveActiveSeasonalPack();
+  const boostKeywords = getEffectiveBoostKeywords(activePack);
   const lower = message.toLowerCase();
   const msgBigrams = buildCorpusBigrams(message);
 
@@ -564,7 +611,7 @@ export function retrieveRelevantQuotes(
         score += 6;
       }
     }
-    for (const bkw of BOOST_KEYWORDS) {
+    for (const bkw of boostKeywords) {
       const bLower = bkw.toLowerCase();
       if (lower.includes(bLower) && target.includes(bLower)) {
         score += 9;
@@ -585,7 +632,7 @@ export function retrieveRelevantQuotes(
   const scoredShots = personaPack.fewShotExamples.map((shot) => {
     let score = 0;
     const combined = `${shot.user} ${shot.assistant}`.toLowerCase();
-    for (const bkw of BOOST_KEYWORDS) {
+    for (const bkw of boostKeywords) {
       const bLower = bkw.toLowerCase();
       if (lower.includes(bLower) && combined.includes(bLower)) {
         score += 10;
@@ -645,12 +692,17 @@ export function buildCustomSftMessages(
   blockRisk: number,
   options?: ChatPromptContextOptions,
 ): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  const activePack = resolveSeasonalForWorker(options);
+  const seasonalAddonSection = activePack?.systemPromptAddon
+    ? ["", `【当前节庆限时语境（${activePack.name}）】`, activePack.systemPromptAddon]
+    : [];
   const extraLines = formatContextAndProfileLines(options);
   const systemInstruction = [
     personaPack.systemPrompt,
     "",
     `【此刻数值】心情=${mood}/100，拉黑风险=${blockRisk}/100。${formatMoodHint(mood, blockRisk)}`,
     ...extraLines,
+    ...seasonalAddonSection,
   ].join("\n");
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -670,7 +722,10 @@ export function buildChatMessages(
   blockRisk: number,
   options?: ChatPromptContextOptions,
 ): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const { quotes, fewShots } = retrieveRelevantQuotes(message, 5);
+  const activePack = resolveSeasonalForWorker(options);
+  const { quotes, fewShots } = retrieveRelevantQuotes(message, 5, {
+    seasonalPack: activePack,
+  });
   const excludeNormTexts = new Set(quotes.map((q) => stripForIndex(q.text)));
   const {
     lines: corpusLines,
@@ -682,6 +737,7 @@ export function buildChatMessages(
     maxThreads: 1,
     recentHistory: history.slice(-4),
     excludeNormTexts,
+    seasonalPack: activePack,
   });
 
   const quoteLines = quotes
@@ -697,6 +753,10 @@ export function buildChatMessages(
         ]
       : [];
 
+  const seasonalAddonSection = activePack?.systemPromptAddon
+    ? ["", `【当前节庆限时语境（${activePack.name}）】`, activePack.systemPromptAddon]
+    : [];
+
   const moodHint = formatMoodHint(mood, blockRisk);
   const extraContextLines = formatContextAndProfileLines(options);
 
@@ -705,6 +765,7 @@ export function buildChatMessages(
     "",
     `【此刻数值】心情=${mood}/100，拉黑风险=${blockRisk}/100。${moodHint}`,
     ...extraContextLines,
+    ...seasonalAddonSection,
     "",
     "【最相关的真实语录锚点（仅模仿语气节奏，自然化用，不要生硬背诵列表）】",
     quoteLines,

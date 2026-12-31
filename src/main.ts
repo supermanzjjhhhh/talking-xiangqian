@@ -29,11 +29,21 @@ import {
   clearFloatingMemeTexts,
   initAmbientBokeh,
   spawnCoinRain,
+  spawnFireworkBurst,
   spawnFloatingMemeText,
   spawnMilkTeaRain,
+  spawnRedPacketRain,
   spawnTapBurst,
   type MemeTone,
 } from "./particles";
+import {
+  getEffectiveBlockEggMessages,
+  getEffectiveGreeting,
+  matchSeasonalReply,
+  mergeStarterPrompts,
+  parseSeasonalDateOverride,
+  resolveActiveSeasonalPack,
+} from "./seasonal";
 import {
   applyResetToState,
   createResetSnapshot,
@@ -50,6 +60,8 @@ import type {
   IconicQuote,
   PersonaClientPack,
   ReactionItem,
+  SeasonalFxKey,
+  SeasonalPack,
   SttApiResponse,
   TimeGreetingItem,
   TouchZone,
@@ -678,7 +690,10 @@ function syncMeters(): void {
     blockOverlay.classList.remove("hidden");
     blockLastMsg.textContent = persisted.lastRejectedMsg || "前姨在干嘛呢？";
     if (!blockEggNote.textContent && persona) {
-      const notes = persona.blockEggMessages.slice(1);
+      const notes = getEffectiveBlockEggMessages(
+        persona.blockEggMessages,
+        activeSeasonalPack,
+      ).slice(1);
       blockEggNote.textContent =
         notes.length > 0 ? pickNonRepeating(notes, "blockNote", pickTracker) : "";
     }
@@ -710,7 +725,10 @@ function applyDeltas(blockRiskDelta: number, moodDelta: number): boolean {
       content: "消息已发出，但被对方拒收了。",
     });
     if (persona) {
-      const notes = persona.blockEggMessages.slice(1);
+      const notes = getEffectiveBlockEggMessages(
+        persona.blockEggMessages,
+        activeSeasonalPack,
+      ).slice(1);
       blockEggNote.textContent =
         notes.length > 0 ? pickNonRepeating(notes, "blockNote", pickTracker) : "";
     }
@@ -1248,29 +1266,43 @@ function renderChatList(): void {
   chatList.scrollTop = chatList.scrollHeight;
 }
 
+function triggerStageFx(fx?: SeasonalFxKey): void {
+  if (fx === "coin") {
+    spawnCoinRain(fxLayer, 26);
+    audio.playCoinRain();
+  } else if (fx === "milktea") {
+    spawnMilkTeaRain(fxLayer, 14);
+    audio.playMilkTea();
+  } else if (fx === "danger") {
+    triggerDangerFlash();
+    audio.playDangerPing();
+  } else if (fx === "sparkle") {
+    audio.playSparkle();
+  } else if (fx === "firework") {
+    spawnFireworkBurst(fxLayer, 24);
+    audio.playSparkle();
+  } else if (fx === "redpacket") {
+    spawnRedPacketRain(fxLayer, 18);
+    audio.playCoinRain();
+  } else if (fx === "coin_redpacket") {
+    spawnCoinRain(fxLayer, 14);
+    spawnRedPacketRain(fxLayer, 14);
+    audio.playCoinRain();
+  }
+}
+
 function performReaction(
   item: ReactionItem,
   options?: {
     meta?: string | null;
-    fx?: "coin" | "milktea" | "danger" | "sparkle";
+    fx?: SeasonalFxKey;
     logPrefix?: string;
     autoRevertMs?: number;
     reactionCue?: ReactionCue;
     staticOnly?: boolean;
   },
 ): void {
-  if (options?.fx === "coin") {
-    spawnCoinRain(fxLayer, 28);
-    audio.playCoinRain();
-  } else if (options?.fx === "milktea") {
-    spawnMilkTeaRain(fxLayer, 14);
-    audio.playMilkTea();
-  } else if (options?.fx === "danger") {
-    triggerDangerFlash();
-    audio.playDangerPing();
-  } else if (options?.fx === "sparkle") {
-    audio.playSparkle();
-  }
+  triggerStageFx(options?.fx);
 
   stageManager.triggerTapBounce();
   if (options?.reactionCue) {
@@ -1491,6 +1523,39 @@ async function sendChatMessage(
   }
   persisted.lastRejectedMsg = message;
 
+  const seasonalMatch = retryMessage
+    ? null
+    : matchSeasonalReply(message, activeSeasonalPack);
+  if (seasonalMatch && seasonalMatch.reactions.length > 0) {
+    appendMessage({ role: "user", content: message, viaVoice, status: "sent" });
+    setInteractionPhase("chatting");
+    setTypingBubble(true);
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 140));
+      if (epoch !== chatSessionEpoch) return;
+      const picked = pickNonRepeating(seasonalMatch.reactions, seasonalMatch.key, pickTracker);
+      triggerStageFx(seasonalMatch.fx);
+      stageManager.triggerTapBounce();
+      setEmotion(picked.emotion, 5200);
+      updateSpeechBubble(picked.text, seasonalMatch.meta ?? null);
+      appendMessage({
+        role: "assistant",
+        content: picked.text,
+        emotion: picked.emotion,
+        meta: seasonalMatch.meta,
+      });
+      const justBlocked = applyDeltas(picked.blockRiskDelta, picked.moodDelta);
+      if (!justBlocked) {
+        speakWithLipSync(picked.text, picked.emotion);
+      }
+    } finally {
+      if (epoch === chatSessionEpoch) {
+        setInteractionPhase("idle");
+      }
+    }
+    return;
+  }
+
   const starterKey = retryMessage ? null : findStarterKey(message);
   if (starterKey) {
     const pool = persona.starterReactions[starterKey];
@@ -1597,7 +1662,10 @@ async function sendChatMessage(
   let rateLimitedRetryAfterSec = 0;
 
   try {
-    const res = await fetch("/api/chat", {
+    const chatApiUrl = seasonalDateOverride
+      ? `/api/chat?seasonalDate=${encodeURIComponent(seasonalDateOverride)}`
+      : "/api/chat";
+    const res = await fetch(chatApiUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2123,15 +2191,23 @@ function renderCodexGrid(): void {
 function renderStarterPrompts(): void {
   starterRow.innerHTML = "";
   const blocked = persisted.blockRisk >= 100;
+  const seasonalPromptSet = new Set(
+    (activeSeasonalPack?.starterPrompts ?? []).map((p) => normalizeForFuzzyKey(p) || p),
+  );
   const prompts =
     callState.active && persona.quickCallPrompts && persona.quickCallPrompts.length > 0
       ? persona.quickCallPrompts
-      : persona.starterPrompts;
+      : mergeStarterPrompts(persona.starterPrompts, activeSeasonalPack);
   const busy = isInteractionBusy();
   for (const prompt of prompts) {
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = "starter-chip";
+    const isSeasonalChip =
+      !callState.active && seasonalPromptSet.has(normalizeForFuzzyKey(prompt) || prompt);
+    chip.className = isSeasonalChip ? "starter-chip is-seasonal" : "starter-chip";
+    if (isSeasonalChip) {
+      chip.dataset.seasonal = activeSeasonalPack?.id ?? "true";
+    }
     chip.textContent = prompt;
     setControlDisabled(chip, blocked || busy);
     chip.classList.toggle("is-busy-disabled", !blocked && busy);
@@ -2387,8 +2463,39 @@ function bindEvents(): void {
   }
 }
 
+// ---------- Seasonal Pack State ----------
+function isSeasonalOverrideAllowed(): boolean {
+  if (
+    import.meta.env.DEV ||
+    import.meta.env.MODE === "e2e" ||
+    import.meta.env.MODE === "test"
+  ) {
+    return true;
+  }
+  const host = typeof window !== "undefined" ? window.location.hostname : "";
+  return host === "localhost" || host === "127.0.0.1";
+}
+
+function readSeasonalDateOverride(): string | null {
+  if (typeof window === "undefined" || !isSeasonalOverrideAllowed()) {
+    return null;
+  }
+  return parseSeasonalDateOverride(window.location.search);
+}
+
+let seasonalDateOverride: string | null = null;
+let activeSeasonalPack: SeasonalPack | null = null;
+
 // ---------- Bootstrap ----------
 function init(): void {
+  seasonalDateOverride = readSeasonalDateOverride();
+  activeSeasonalPack = resolveActiveSeasonalPack({ overrideDate: seasonalDateOverride });
+  if (activeSeasonalPack) {
+    appShell.dataset.seasonalPack = activeSeasonalPack.id;
+  } else {
+    delete appShell.dataset.seasonalPack;
+  }
+
   initAmbientBokeh(bokehLayer, 14);
   if (persisted.voiceURI !== audio.getPreferredVoice()) {
     persisted.voiceURI = audio.getPreferredVoice();
@@ -2402,18 +2509,29 @@ function init(): void {
   if (persisted.messages.length === 0) {
     const nowInfo = getBeijingDateInfo();
     const greeting = pickTimeGreeting(nowInfo.period);
+    const initialGreeting = getEffectiveGreeting(
+      greeting.text,
+      activeSeasonalPack,
+      (items) => pickNonRepeating(items, `greeting:${activeSeasonalPack?.id ?? "default"}`, pickTracker),
+    );
+    const initialEmotion = activeSeasonalPack ? "idle" : greeting.emotion;
+    const initialMeta = activeSeasonalPack
+      ? activeSeasonalPack.name
+      : `北京时间 · ${nowInfo.periodLabel}`;
     appendMessage({
       role: "system",
       content: "点她帽子/脸/衣服/小白鞋都能互动，喊前姨小心被拉黑",
     });
     appendMessage({
       role: "assistant",
-      content: greeting.text,
-      emotion: greeting.emotion,
-      meta: `北京时间 · ${nowInfo.periodLabel}`,
+      content: initialGreeting,
+      emotion: initialEmotion,
+      meta: initialMeta,
     });
-    updateSpeechBubble(greeting.text, `北京时间 · ${nowInfo.periodLabel}`);
-    setEmotion(greeting.emotion);
+    updateSpeechBubble(initialGreeting, initialMeta);
+    if (!activeSeasonalPack) {
+      setEmotion(initialEmotion);
+    }
   } else {
     renderChatList();
     if (loadResult.isCrossPeriodRevisit && persisted.blockRisk < 100) {

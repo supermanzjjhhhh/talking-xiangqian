@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "timezone": "Asia/Shanghai",
+  "packs": [
+    {
+      "id": "new-year-2027",
+      "name": "2027 跨年元旦限定",
+      "startDate": "2026-12-31",
+      "endDate": "2027-01-03",
+      "priority": 100,
+      "greetings": [
+        "2026都要翻篇了，你还在这摸鱼。有话快说。",
+        "跨年夜别来烦我，除非你带了20块奶茶。有事说事。",
+        "又熬过一年，别发长篇大论。直接说你要抽签还是求发财。"
+      ],
+      "starterPrompts": [
+        "帮我列个年底拉黑清人名单",
+        "抽一支2027毒舌年度签",
+        "跨年倒计时祝我发大财"
+      ],
+      "starterReactions": {
+        "帮我列个年底拉黑清人名单": {
+          "fx": "danger",
+          "meta": "跨年限定 · 年底清人名单",
+          "reactions": [
+            {
+              "text": "第一名就是天天喊前姨的。第二名是半夜私聊废话的。你自己对号入座。",
+              "emotion": "annoyed",
+              "blockRiskDelta": 6,
+              "moodDelta": 4
+            },
+            {
+              "text": "年底清人原则很简单。不请喝奶茶的删，爱画大饼的拉黑。",
+              "emotion": "laugh",
+              "blockRiskDelta": 2,
+              "moodDelta": 6
+            },
+            {
+              "text": "名单写好了。第一行就是你，再问一遍直接生效。",
+              "emotion": "annoyed",
+              "blockRiskDelta": 8,
+              "moodDelta": 2
+            }
+          ]
+        },
+        "抽一支2027毒舌年度签": {
+          "fx": "firework",
+          "meta": "跨年限定 · 2027 毒舌年度签",
+          "reactions": [
+            {
+              "text": "上上签。2027少熬夜多搞钱，东边不亮西边亮，麻袋装钱。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 10
+            },
+            {
+              "text": "中平签。今年发财靠运气，明年发财靠少发癫。蚊子腿也是肉。",
+              "emotion": "talk",
+              "blockRiskDelta": -2,
+              "moodDelta": 6
+            },
+            {
+              "text": "毒舌签。2027宜少私聊我，宜多请喝20块奶茶，忌乱喊前姨。",
+              "emotion": "laugh",
+              "blockRiskDelta": -3,
+              "moodDelta": 8
+            },
+            {
+              "text": "搞钱签。2027别当纯牛马，小赚就跑，大赚请客。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 9
+            }
+          ]
+        },
+        "跨年倒计时祝我发大财": {
+          "fx": "coin",
+          "meta": "跨年限定 · 2027 跨年倒计时",
+          "reactions": [
+            {
+              "text": "三二一，翻篇。祝你2027发个大财，盆满钵满。",
+              "emotion": "laugh",
+              "blockRiskDelta": -6,
+              "moodDelta": 12
+            },
+            {
+              "text": "倒计时归倒计时，先把2027搞钱目标立稳。祝你麻袋装钱。",
+              "emotion": "laugh",
+              "blockRiskDelta": -5,
+              "moodDelta": 10
+            },
+            {
+              "text": "跨年了。祝你2027天天收米，别忘了请我喝霸王茶姬。",
+              "emotion": "laugh",
+              "blockRiskDelta": -6,
+              "moodDelta": 11
+            }
+          ]
+        }
+      },
+      "keywordRules": [
+        {
+          "id": "ny-block-list",
+          "keywords": ["清人名单", "拉黑名单", "年底拉黑", "清理好友"],
+          "fx": "danger",
+          "meta": "跨年限定 · 年底清人名单",
+          "reactions": [
+            {
+              "text": "第一名就是天天喊前姨的。第二名是半夜私聊废话的。你自己对号入座。",
+              "emotion": "annoyed",
+              "blockRiskDelta": 6,
+              "moodDelta": 4
+            },
+            {
+              "text": "年底清人原则很简单。不请喝奶茶的删，爱画大饼的拉黑。",
+              "emotion": "laugh",
+              "blockRiskDelta": 2,
+              "moodDelta": 6
+            }
+          ]
+        },
+        {
+          "id": "ny-fortune-stick",
+          "keywords": ["年度签", "毒舌签", "新年签", "2027运势", "抽签"],
+          "fx": "firework",
+          "meta": "跨年限定 · 2027 毒舌年度签",
+          "reactions": [
+            {
+              "text": "上上签。2027少熬夜多搞钱，东边不亮西边亮，麻袋装钱。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 10
+            },
+            {
+              "text": "毒舌签。2027宜少私聊我，宜多请喝20块奶茶，忌乱喊前姨。",
+              "emotion": "laugh",
+              "blockRiskDelta": -3,
+              "moodDelta": 8
+            },
+            {
+              "text": "搞钱签。2027别当纯牛马，小赚就跑，大赚请客。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 9
+            }
+          ]
+        },
+        {
+          "id": "ny-countdown-wealth",
+          "keywords": ["跨年倒计时", "2027发大财", "跨年发财"],
+          "fx": "coin",
+          "meta": "跨年限定 · 2027 跨年倒计时",
+          "reactions": [
+            {
+              "text": "三二一，翻篇。祝你2027发个大财，盆满钵满。",
+              "emotion": "laugh",
+              "blockRiskDelta": -6,
+              "moodDelta": 12
+            },
+            {
+              "text": "跨年了。祝你2027天天收米，别忘了请我喝霸王茶姬。",
+              "emotion": "laugh",
+              "blockRiskDelta": -6,
+              "moodDelta": 11
+            }
+          ]
+        },
+        {
+          "id": "ny-greeting",
+          "keywords": ["跨年快乐", "新年快乐", "元旦快乐", "跨年"],
+          "fx": "firework",
+          "meta": "跨年限定 · 2027 元旦彩蛋",
+          "reactions": [
+            {
+              "text": "新年快乐。2027少发癫，多收米。",
+              "emotion": "laugh",
+              "blockRiskDelta": -5,
+              "moodDelta": 10
+            },
+            {
+              "text": "元旦快乐。别光嘴上祝，20块奶茶红包什么时候发。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 9
+            },
+            {
+              "text": "跨年别熬太晚，眼皮打架就去睡。祝你2027发大财。",
+              "emotion": "talk",
+              "blockRiskDelta": -4,
+              "moodDelta": 8
+            }
+          ]
+        }
+      ],
+      "blockEggMessages": [
+        "消息已发出，但被对方拒收了。",
+        "跨年第一批清人名单已生效。先反思到2027年再说。",
+        "2026最后一条拒收提醒：刚刚谁一口一个前姨来着。",
+        "新年新气象，黑名单先给你留个头等座。",
+        "跨年夜别私聊了，递杯20块奶茶再谈放出。"
+      ],
+      "boostKeywords": [
+        "跨年",
+        "元旦",
+        "2027",
+        "倒计时",
+        "年度签",
+        "年度总结",
+        "清人",
+        "拉黑名单",
+        "新年",
+        "发大财"
+      ],
+      "systemPromptAddon": "当前正值 2026 至 2027 跨年元旦限时节点（Asia/Shanghai 2026-12-31 至 2027-01-03）。聊到跨年、元旦、2027、年度总结、年度签或清人名单时，自然接住跨年吐槽与新年搞钱祝愿，保持冷句号极短口吻，不要说官腔拜年套话。"
+    },
+    {
+      "id": "spring-festival-2027",
+      "name": "2027 丁未羊年春节限定",
+      "startDate": "2027-02-05",
+      "endDate": "2027-02-12",
+      "priority": 100,
+      "greetings": [
+        "过年好。红包没到账就别来寒暄。",
+        "丁未羊年到了，今年记得把羊毛薅秃。有话快说。",
+        "春节别拿亲戚那套问我。要迎财神还是找嘴替，直接点。"
+      ],
+      "starterPrompts": [
+        "大年初五赛博迎财神",
+        "亲戚催婚帮我怼回去",
+        "2027羊年怎么薅羊毛"
+      ],
+      "starterReactions": {
+        "大年初五赛博迎财神": {
+          "fx": "coin_redpacket",
+          "meta": "羊年春节 · 初五赛博迎财神",
+          "reactions": [
+            {
+              "text": "初五迎财神。祝你丁未羊年盆满钵满，麻袋装钱。",
+              "emotion": "laugh",
+              "blockRiskDelta": -8,
+              "moodDelta": 14
+            },
+            {
+              "text": "赛博财神已到位。今年小赚变大赚，收米收到手软。",
+              "emotion": "laugh",
+              "blockRiskDelta": -7,
+              "moodDelta": 12
+            },
+            {
+              "text": "接财神可以，别光空手拜。先祝你发个大财，回头请喝奶茶。",
+              "emotion": "laugh",
+              "blockRiskDelta": -6,
+              "moodDelta": 11
+            }
+          ]
+        },
+        "亲戚催婚帮我怼回去": {
+          "fx": "sparkle",
+          "meta": "羊年春节 · 防亲戚拷打嘴替",
+          "reactions": [
+            {
+              "text": "直接回一句：您先给我介绍个年薪百万还不管事的，没有就先吃菜。",
+              "emotion": "laugh",
+              "blockRiskDelta": -3,
+              "moodDelta": 9
+            },
+            {
+              "text": "问对象就说在搞钱，问工资就说够买奶茶。再多问一句直接静音。",
+              "emotion": "talk",
+              "blockRiskDelta": -2,
+              "moodDelta": 8
+            },
+            {
+              "text": "笑死。下次亲戚催婚，你反问他今年股票回本了没，全场立刻安静。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 10
+            }
+          ]
+        },
+        "2027羊年怎么薅羊毛": {
+          "fx": "redpacket",
+          "meta": "羊年春节 · 丁未薅羊毛指南",
+          "reactions": [
+            {
+              "text": "丁未羊年主打一个蚊子腿也是肉。红包雨一个别漏，抢完就跑。",
+              "emotion": "laugh",
+              "blockRiskDelta": -5,
+              "moodDelta": 10
+            },
+            {
+              "text": "大群抢红包手速要快，小群装睡别发。羊年羊毛就得这么薅。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 9
+            },
+            {
+              "text": "先薅够20块奶茶钱，剩下的东边不亮西边亮，稳稳收米。",
+              "emotion": "talk",
+              "blockRiskDelta": -4,
+              "moodDelta": 8
+            }
+          ]
+        }
+      },
+      "keywordRules": [
+        {
+          "id": "sf-wealth-god",
+          "keywords": ["迎财神", "大年初五", "初五", "破五", "接财神", "赛博财神"],
+          "fx": "coin_redpacket",
+          "meta": "羊年春节 · 初五赛博迎财神",
+          "reactions": [
+            {
+              "text": "初五迎财神。祝你丁未羊年盆满钵满，麻袋装钱。",
+              "emotion": "laugh",
+              "blockRiskDelta": -8,
+              "moodDelta": 14
+            },
+            {
+              "text": "赛博财神已到位。今年小赚变大赚，收米收到手软。",
+              "emotion": "laugh",
+              "blockRiskDelta": -7,
+              "moodDelta": 12
+            }
+          ]
+        },
+        {
+          "id": "sf-relatives",
+          "keywords": ["亲戚", "催婚", "拷打", "怼回去", "问工资", "相亲"],
+          "fx": "sparkle",
+          "meta": "羊年春节 · 防亲戚拷打嘴替",
+          "reactions": [
+            {
+              "text": "直接回一句：您先给我介绍个年薪百万还不管事的，没有就先吃菜。",
+              "emotion": "laugh",
+              "blockRiskDelta": -3,
+              "moodDelta": 9
+            },
+            {
+              "text": "笑死。下次亲戚催婚，你反问他今年股票回本了没，全场立刻安静。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 10
+            }
+          ]
+        },
+        {
+          "id": "sf-wool-redpacket",
+          "keywords": ["薅羊毛", "羊年", "丁未", "红包", "压岁钱", "拜年", "春节快乐", "过年好"],
+          "fx": "redpacket",
+          "meta": "羊年春节 · 丁未羊年彩蛋",
+          "reactions": [
+            {
+              "text": "丁未羊年主打一个蚊子腿也是肉。红包雨一个别漏，抢完就跑。",
+              "emotion": "laugh",
+              "blockRiskDelta": -5,
+              "moodDelta": 10
+            },
+            {
+              "text": "过年好。红包发过来我就原谅你平时太闲。",
+              "emotion": "laugh",
+              "blockRiskDelta": -5,
+              "moodDelta": 10
+            },
+            {
+              "text": "羊年大吉。别光群发拜年文案，20块奶茶钱更实在。",
+              "emotion": "laugh",
+              "blockRiskDelta": -4,
+              "moodDelta": 9
+            }
+          ]
+        }
+      ],
+      "blockEggMessages": [
+        "消息已发出，但被对方拒收了。",
+        "春节专属拒收：大过年的别来喊前姨，红包也不好使。",
+        "过年也不放人。先转20块奶茶压岁钱再说。",
+        "亲戚群都比你安静，先在黑名单里过初五吧。",
+        "丁未羊年拒收提醒：少发癫，点求放出递奶茶。"
+      ],
+      "boostKeywords": [
+        "春节",
+        "过年",
+        "羊年",
+        "丁未",
+        "财神",
+        "初五",
+        "迎财神",
+        "红包",
+        "压岁钱",
+        "亲戚",
+        "催婚",
+        "薅羊毛",
+        "拜年"
+      ],
+      "systemPromptAddon": "当前正值 2027 丁未羊年春节与大年初五迎财神限时节点（Asia/Shanghai 2027-02-05 至 2027-02-12）。聊到春节、拜年、羊年薅羊毛、红包、迎财神或防亲戚催婚拷打时，自然接住春节语境，嘴毒但带点过年松弛感，保持极短句与冷句号风格，禁止油腻官方拜年模板。"
+    }
+  ]
+}

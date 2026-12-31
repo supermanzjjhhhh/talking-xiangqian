@@ -1,3 +1,4 @@
+import { parseSeasonalDateOverride } from "../seasonal";
 import { routePrivateAvatar } from "./privateAvatar";
 import {
   checkRateLimit,
@@ -252,9 +253,19 @@ async function handleChat(
     );
   }
 
+  const reqUrl = new URL(request.url);
+  const allowSeasonalOverride =
+    reqUrl.hostname === "localhost" ||
+    reqUrl.hostname === "127.0.0.1" ||
+    reqUrl.hostname.endsWith(".test");
+  const seasonalDate = allowSeasonalOverride
+    ? parseSeasonalDateOverride(reqUrl.search)
+    : null;
+
   const promptContext = {
     timeContext: input.timeContext,
     userProfileSummary: input.userProfileSummary,
+    seasonalDate,
   };
 
   const messages = buildChatMessages(
