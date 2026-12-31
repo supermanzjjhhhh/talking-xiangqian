@@ -258,4 +258,63 @@ describe("avatar controls (#avatar-dialog, unlock errors, and 2D fallback)", () 
     expect(document.getElementById("stage-3d-toolbar")!.classList.contains("hidden")).toBe(true);
     expect(notify).toHaveBeenCalledWith("会话已失效，已切回 2D");
   });
+
+  it("syncs [data-stage-hint] text by mode and marks #stage as .has-tapped-zone after tapping a hit zone", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/private-avatar/status")) {
+        return jsonResponse({ unlocked: true, manifestUrl: "/models/private/manifest.json" });
+      }
+      if (url.endsWith("/models/private/manifest.json")) {
+        return jsonResponse({
+          schemaVersion: 1,
+          model: "character.glb",
+          files: ["character.glb"],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const stage = document.getElementById("stage")!;
+    const onTouchZone = vi.fn();
+    const manager = setupStage(stage, onTouchZone, vi.fn(), { hat: true, glasses: true }, vi.fn());
+    await vi.waitFor(() => {
+      expect(document.getElementById("stage-3d-toolbar")!.classList.contains("hidden")).toBe(false);
+    });
+
+    const hints = Array.from(document.querySelectorAll<HTMLElement>("[data-stage-hint]"));
+    expect(hints.length).toBeGreaterThanOrEqual(2);
+    for (const hint of hints) {
+      expect(hint.textContent).not.toContain("拖拽");
+      expect(hint.textContent).not.toContain("缩放");
+    }
+
+    // Tapping a 2D hit-zone marks #stage with .has-tapped-zone
+    expect(stage.classList.contains("has-tapped-zone")).toBe(false);
+    stage.querySelector<HTMLButtonElement>(".hit-zone[data-zone='head']")!.click();
+    expect(stage.classList.contains("has-tapped-zone")).toBe(true);
+    expect(onTouchZone).toHaveBeenCalledWith("head", expect.any(Number), expect.any(Number));
+
+    // Entering 3D mode updates all [data-stage-hint] elements to include 3D controls
+    const modeBtn = document.getElementById("stage-mode") as HTMLButtonElement;
+    modeBtn.click();
+    await vi.waitFor(() => {
+      expect(manager.kind).toBe("3d-private");
+    });
+    for (const hint of hints) {
+      expect(hint.textContent).toContain("拖拽");
+      expect(hint.textContent).toContain("缩放");
+    }
+
+    // Returning to 2D restores 2D tap-only hint text
+    modeBtn.click();
+    await vi.waitFor(() => {
+      expect(manager.kind).toBe("2d-sprite");
+    });
+    for (const hint of hints) {
+      expect(hint.textContent).not.toContain("拖拽");
+      expect(hint.textContent).not.toContain("缩放");
+    }
+  });
 });
