@@ -16,7 +16,7 @@ export interface VoicePreset {
 }
 
 export const VOICE_PRESETS: ReadonlyArray<VoicePreset> = [
-  { id: "auto", label: "前姐全量真声克隆（预蒸馏 + 实时合成，推荐）" },
+  { id: "auto", label: "前姐真声克隆（预蒸馏 + 云端自动，推荐）" },
   { id: "neural:zh-TW-HsiaoYuNeural", label: "云端神经 · 晓雨（低稳松弛女声，最贴原声）" },
   { id: "neural:zh-TW-HsiaoChenNeural", label: "云端神经 · 晓臻（自然清亮女声）" },
   { id: "neural:zh-CN-XiaoxiaoNeural", label: "云端神经 · 晓晓（标准温和女声）" },
@@ -34,10 +34,13 @@ const DYNAMIC_TTS_TIMEOUT_MS = 20000;
 const SILENT_WAV_DATA_URI =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
+export type TtsState = "loading" | "playing" | "fallback" | "silent";
+
 export interface TtsCallbacks {
   onStart?: () => void;
   onMouthPulse?: (open: boolean, level?: number) => void;
   onEnd?: () => void;
+  onStateChange?: (state: TtsState, engine?: string) => void;
 }
 
 export interface SpeakOptions {
@@ -45,6 +48,8 @@ export interface SpeakOptions {
   rate?: number;
   pitch?: number;
   staticOnly?: boolean;
+  voiceOverride?: string;
+  ignoreMute?: boolean;
 }
 
 export interface MicRecordingSession {
@@ -73,6 +78,7 @@ export class AudioEngine {
   private speakSeq = 0;
   private audioCache = new Map<string, AudioBuffer>();
   private prewarmInFlight = new Set<string>();
+  private audioEngineCache = new Map<string, string>();
 
   getContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -224,14 +230,21 @@ export class AudioEngine {
     return hit;
   }
 
-  private setCachedBuffer(cacheKey: string, buffer: AudioBuffer): void {
+  private setCachedBuffer(cacheKey: string, buffer: AudioBuffer, engine?: string): void {
     if (this.audioCache.has(cacheKey)) {
       this.audioCache.delete(cacheKey);
+      this.audioEngineCache.delete(cacheKey);
     } else if (this.audioCache.size >= MAX_BUFFER_CACHE) {
       const oldest = this.audioCache.keys().next().value;
-      if (oldest !== undefined) this.audioCache.delete(oldest);
+      if (oldest !== undefined) {
+        this.audioCache.delete(oldest);
+        this.audioEngineCache.delete(oldest);
+      }
     }
     this.audioCache.set(cacheKey, buffer);
+    if (engine) {
+      this.audioEngineCache.set(cacheKey, engine);
+    }
   }
 
   async prewarmStaticClips(texts: string[]): Promise<void> {
@@ -348,36 +361,53 @@ export class AudioEngine {
     const cleanText = normalizeForAudioKey(text);
     if (!cleanText) return;
 
+    const effectiveMuted = options.ignoreMute ? false : this.muted;
+    const effectiveVoiceId =
+      options.voiceOverride && VALID_PRESET_IDS.has(options.voiceOverride)
+        ? options.voiceOverride
+        : this.preferredVoiceId;
+
     // Even when muted, run a brief visual lip-sync pulse so character still feels alive
-    if (this.muted || typeof window === "undefined") {
-      this.runVisualOnlyPulse(cleanText, seq, callbacks);
+    if (effectiveMuted || typeof window === "undefined") {
+      this.runVisualOnlyPulse(cleanText, seq, callbacks, "muted");
       return;
     }
 
     // Unlock Web Audio & shared HTMLAudioElement synchronously inside the user gesture stack
     this.unlock();
 
-    if (this.preferredVoiceId === "browser" && !options.staticOnly) {
+    if (effectiveVoiceId === "browser" && !options.staticOnly) {
       this.speakWithBrowserSynthesis(
         cleanText,
         seq,
         callbacks,
         options.rate ?? 1.04,
         options.pitch ?? 1.08,
+        false,
       );
       return;
     }
 
-    void this.speakWithAudioPipeline(cleanText, seq, callbacks, options);
+    void this.speakWithAudioPipeline(
+      cleanText,
+      seq,
+      callbacks,
+      options,
+      effectiveVoiceId,
+      effectiveMuted,
+    );
   }
 
   private runVisualOnlyPulse(
     cleanText: string,
     seq: number,
     callbacks: TtsCallbacks,
+    engine = "visual-only",
   ): void {
+    if (seq !== this.speakSeq) return;
     const approxMs = Math.min(2600, Math.max(650, cleanText.length * 140));
     let open = true;
+    callbacks.onStateChange?.("silent", engine);
     callbacks.onStart?.();
     callbacks.onMouthPulse?.(true, 0.65);
     this.mouthTimer = window.setInterval(() => {
@@ -401,18 +431,27 @@ export class AudioEngine {
     seq: number,
     callbacks: TtsCallbacks,
     options: SpeakOptions,
+    effectiveVoiceId = this.preferredVoiceId,
+    effectiveMuted = this.muted,
   ): Promise<void> {
     const emotion: Emotion = options.emotion ?? "talk";
     const staticClipUrls =
-      this.preferredVoiceId === "auto" || options.staticOnly
+      effectiveVoiceId === "auto" || options.staticOnly
         ? resolveStaticClipUrls(cleanText)
         : null;
-    const neuralVoice = this.preferredVoiceId.startsWith("neural:")
-      ? this.preferredVoiceId.slice("neural:".length)
+    const neuralVoice = effectiveVoiceId.startsWith("neural:")
+      ? effectiveVoiceId.slice("neural:".length)
       : undefined;
 
     if (staticClipUrls && staticClipUrls.length >= 2) {
-      await this.speakWithMultipleStaticClips(staticClipUrls, cleanText, seq, callbacks, options);
+      await this.speakWithMultipleStaticClips(
+        staticClipUrls,
+        cleanText,
+        seq,
+        callbacks,
+        options,
+        effectiveMuted,
+      );
       return;
     }
 
@@ -428,9 +467,27 @@ export class AudioEngine {
     const cached = this.getCachedBuffer(cacheKey);
     if (cached) {
       if (seq !== this.speakSeq) return;
-      await this.playAudioBufferWithFallback(cached, null, cleanText, seq, callbacks);
+      const cachedEngine =
+        this.audioEngineCache.get(cacheKey) ||
+        (staticClipUrl ? "static-clip" : neuralVoice ? `edge-neural:${neuralVoice}` : "cloud-tts");
+      await this.playAudioBufferWithFallback(
+        cached,
+        null,
+        cleanText,
+        seq,
+        callbacks,
+        cachedEngine,
+        effectiveMuted,
+      );
       return;
     }
+
+    const loadingEngine = staticClipUrl
+      ? "static-clip"
+      : neuralVoice
+        ? `edge-neural:${neuralVoice}`
+        : "api-tts";
+    callbacks.onStateChange?.("loading", loadingEngine);
 
     const controller = new AbortController();
     this.activeAbort = controller;
@@ -457,6 +514,11 @@ export class AudioEngine {
         throw new Error(`tts_http_${response.status}`);
       }
 
+      const ttsEngine = staticClipUrl
+        ? "static-clip"
+        : response.headers.get("X-TTS-Engine")?.trim() ||
+          (neuralVoice ? `edge-neural:${neuralVoice}` : "cloud-tts");
+
       const arr = await response.arrayBuffer();
       if (seq !== this.speakSeq) return;
       if (arr.byteLength < 256) {
@@ -469,15 +531,23 @@ export class AudioEngine {
         try {
           const decoded = await ctx.decodeAudioData(arr.slice(0));
           if (seq !== this.speakSeq) return;
-          this.setCachedBuffer(cacheKey, decoded);
-          await this.playAudioBufferWithFallback(decoded, blob, cleanText, seq, callbacks);
+          this.setCachedBuffer(cacheKey, decoded, ttsEngine);
+          await this.playAudioBufferWithFallback(
+            decoded,
+            blob,
+            cleanText,
+            seq,
+            callbacks,
+            ttsEngine,
+            effectiveMuted,
+          );
           return;
         } catch {
           // Fall through to HTMLAudioElement playback
         }
       }
 
-      this.playBlobWithHtmlAudio(blob, cleanText, seq, callbacks);
+      this.playBlobWithHtmlAudio(blob, cleanText, seq, callbacks, ttsEngine, effectiveMuted);
     } catch (err) {
       window.clearTimeout(fetchTimer);
       if (seq !== this.speakSeq) return;
@@ -490,6 +560,7 @@ export class AudioEngine {
         callbacks,
         options.rate ?? 1.04,
         options.pitch ?? 1.08,
+        true,
       );
     } finally {
       window.clearTimeout(fetchTimer);
@@ -532,7 +603,13 @@ export class AudioEngine {
     seq: number,
     callbacks: TtsCallbacks,
     options: SpeakOptions,
+    effectiveMuted = this.muted,
   ): Promise<void> {
+    const hasUncached = urls.some((url) => !this.audioCache.has(`clip:${url}`));
+    if (hasUncached) {
+      callbacks.onStateChange?.("loading", "static-clip");
+    }
+
     const controller = new AbortController();
     this.activeAbort = controller;
     const fetchTimer = window.setTimeout(() => controller.abort(), STATIC_CLIP_TIMEOUT_MS);
@@ -554,7 +631,7 @@ export class AudioEngine {
           if (ctx) {
             try {
               const decoded = await ctx.decodeAudioData(arr.slice(0));
-              this.setCachedBuffer(cacheKey, decoded);
+              this.setCachedBuffer(cacheKey, decoded, "static-clip");
               return { buffer: decoded, blob };
             } catch {
               return { buffer: null as AudioBuffer | null, blob };
@@ -577,14 +654,21 @@ export class AudioEngine {
         }
         if (seq !== this.speakSeq) return;
         if (ctx.state === "running") {
-          this.playAudioBufferWithLipSync(merged, seq, callbacks);
+          this.playAudioBufferWithLipSync(merged, seq, callbacks, "static-clip", effectiveMuted);
           return;
         }
       }
 
       const blobs = results.map((r) => r.blob).filter((b): b is Blob => b !== null);
       if (blobs.length === urls.length) {
-        this.playBlobsSequentiallyWithHtmlAudio(blobs, cleanText, seq, callbacks);
+        this.playBlobsSequentiallyWithHtmlAudio(
+          blobs,
+          cleanText,
+          seq,
+          callbacks,
+          "static-clip",
+          effectiveMuted,
+        );
         return;
       }
 
@@ -599,6 +683,7 @@ export class AudioEngine {
         callbacks,
         options.rate ?? 1.04,
         options.pitch ?? 1.08,
+        true,
       );
     } finally {
       window.clearTimeout(fetchTimer);
@@ -613,6 +698,8 @@ export class AudioEngine {
     cleanText: string,
     seq: number,
     callbacks: TtsCallbacks,
+    engine = "static-clip",
+    effectiveMuted = this.muted,
   ): void {
     if (seq !== this.speakSeq || blobs.length === 0) return;
     let idx = 0;
@@ -620,7 +707,7 @@ export class AudioEngine {
     let finished = false;
     const el = this.sharedAudioEl ?? new Audio();
     el.pause();
-    el.muted = this.muted;
+    el.muted = effectiveMuted;
     this.activeHtmlAudio = el;
     this.isSpeaking = true;
 
@@ -667,10 +754,11 @@ export class AudioEngine {
       void el.play().catch(() => {
         if (seq !== this.speakSeq) return;
         cleanup();
-        this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08);
+        this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
       });
     };
 
+    callbacks.onStateChange?.("playing", engine);
     callbacks.onStart?.();
     callbacks.onMouthPulse?.(true);
     this.mouthTimer = window.setInterval(() => {
@@ -687,6 +775,8 @@ export class AudioEngine {
     cleanText: string,
     seq: number,
     callbacks: TtsCallbacks,
+    engine = "cloud-tts",
+    effectiveMuted = this.muted,
   ): Promise<void> {
     const ctx = this.getContext();
     if (ctx && ctx.state === "suspended") {
@@ -694,20 +784,22 @@ export class AudioEngine {
     }
     if (seq !== this.speakSeq) return;
     if (ctx && ctx.state === "running") {
-      this.playAudioBufferWithLipSync(buffer, seq, callbacks);
+      this.playAudioBufferWithLipSync(buffer, seq, callbacks, engine, effectiveMuted);
       return;
     }
     if (mp3Blob) {
-      this.playBlobWithHtmlAudio(mp3Blob, cleanText, seq, callbacks);
+      this.playBlobWithHtmlAudio(mp3Blob, cleanText, seq, callbacks, engine, effectiveMuted);
       return;
     }
-    this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08);
+    this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
   }
 
   private playAudioBufferWithLipSync(
     buffer: AudioBuffer,
     seq: number,
     callbacks: TtsCallbacks,
+    engine = "cloud-tts",
+    effectiveMuted = this.muted,
   ): void {
     const ctx = this.getContext();
     if (!ctx || seq !== this.speakSeq) {
@@ -723,7 +815,7 @@ export class AudioEngine {
     const freqData = new Uint8Array(analyser.frequencyBinCount);
 
     const gain = ctx.createGain();
-    gain.gain.value = this.muted ? 0 : 1.0;
+    gain.gain.value = effectiveMuted ? 0 : 1.0;
 
     source.connect(analyser);
     analyser.connect(gain);
@@ -731,6 +823,7 @@ export class AudioEngine {
 
     this.activeSpeechSource = source;
     this.isSpeaking = true;
+    callbacks.onStateChange?.("playing", engine);
     callbacks.onStart?.();
 
     let finished = false;
@@ -777,12 +870,14 @@ export class AudioEngine {
     cleanText: string,
     seq: number,
     callbacks: TtsCallbacks,
+    engine = "cloud-tts",
+    effectiveMuted = this.muted,
   ): void {
     if (seq !== this.speakSeq) return;
     const url = URL.createObjectURL(blob);
     const el = this.sharedAudioEl ?? new Audio();
     el.pause();
-    el.muted = this.muted;
+    el.muted = effectiveMuted;
     el.src = url;
     el.currentTime = 0;
     this.activeHtmlAudio = el;
@@ -808,6 +903,7 @@ export class AudioEngine {
       callbacks.onEnd?.();
     };
 
+    callbacks.onStateChange?.("playing", engine);
     callbacks.onStart?.();
     callbacks.onMouthPulse?.(true);
     this.mouthTimer = window.setInterval(() => {
@@ -821,7 +917,7 @@ export class AudioEngine {
     void el.play().catch(() => {
       if (seq !== this.speakSeq) return;
       finish();
-      this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08);
+      this.speakWithBrowserSynthesis(cleanText, seq, callbacks, 1.04, 1.08, true);
     });
   }
 
@@ -831,10 +927,11 @@ export class AudioEngine {
     callbacks: TtsCallbacks,
     rate: number,
     pitch: number,
+    isFallback = false,
   ): void {
     if (seq !== this.speakSeq) return;
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      this.runVisualOnlyPulse(cleanText, seq, callbacks);
+      this.runVisualOnlyPulse(cleanText, seq, callbacks, "visual-only");
       return;
     }
 
@@ -870,6 +967,7 @@ export class AudioEngine {
     const startMouth = () => {
       if (this.mouthTimer !== null || finished || seq !== this.speakSeq) return;
       this.isSpeaking = true;
+      callbacks.onStateChange?.(isFallback ? "fallback" : "playing", "browser");
       callbacks.onStart?.();
       callbacks.onMouthPulse?.(true);
       this.mouthTimer = window.setInterval(() => {

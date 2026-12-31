@@ -111,10 +111,11 @@ test.describe("P1: Audio / Voice pipeline & controls", () => {
     await muteBtn.click();
     await expect(muteLabel).toHaveText("静音");
 
-    // 2. Voice popover: open, switch preset, preview, save, verify persistence
+    // 2. Voice popover: open, verify accurate /api/health copy, transactional preview & cancel rollback, then save
     await page.locator("#btn-voice-desktop").click();
     const popover = page.locator("#voice-popover");
     await expect(popover).toBeVisible();
+    await expect(page.locator("#voice-popover-desc")).toContainText("云端晓雨自动兜底");
 
     const voiceSelect = page.locator("#voice-select");
     await voiceSelect.selectOption("neural:zh-CN-XiaoxiaoNeural");
@@ -122,18 +123,29 @@ test.describe("P1: Audio / Voice pipeline & controls", () => {
 
     await expect.poll(() => previewVoices.length, { timeout: 5_000 }).toBeGreaterThan(0);
     expect(previewVoices[0]).toBe("zh-CN-XiaoxiaoNeural");
-    // Preview automatically unmutes
-    await expect(muteLabel).toHaveText("有声");
+    // Preview must NOT unmute the user
+    await expect(muteLabel).toHaveText("静音");
 
+    // Closing via #btn-close-voice rolls back to original voice & preserves mute state
+    await page.locator("#btn-close-voice").click();
+    await expect(popover).toBeHidden();
+    await expect(muteLabel).toHaveText("静音");
+
+    // Reopen, confirm original selection restored, then switch and save
+    await page.locator("#btn-voice-desktop").click();
+    await expect(voiceSelect).toHaveValue("auto");
+    await voiceSelect.selectOption("neural:zh-CN-XiaoxiaoNeural");
     await page.locator("#btn-save-voice").click();
     await expect(popover).toBeHidden();
     await expect(page.locator("#toast")).toContainText("声线设置已保存");
+    await expect(muteLabel).toHaveText("静音");
 
-    const savedVoice = await page.evaluate(() => {
+    const savedState = await page.evaluate(() => {
       const raw = window.localStorage.getItem("talking-xiangqian:v1");
-      return raw ? JSON.parse(raw).voiceURI : null;
+      return raw ? JSON.parse(raw) : null;
     });
-    expect(savedVoice).toBe("neural:zh-CN-XiaoxiaoNeural");
+    expect(savedState?.voiceURI).toBe("neural:zh-CN-XiaoxiaoNeural");
+    expect(savedState?.muted).toBe(true);
 
     // 3. Repeater mode (Talking Tom) toggle UI state
     const tomBtn = page.locator('#action-grid-desktop [data-action="tom"]');
