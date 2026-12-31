@@ -260,11 +260,13 @@ test.describe("P0: First-screen 2D light load & Private 3D auth/leak prevention"
     // Reset orbit camera button
     await page.locator("#btn-reset-orbit").click();
 
-    // Hat & glasses accessory toggles + localStorage persistence
+    // Hat & glasses accessory toggles + localStorage persistence (bag toggle stays hidden on legacy GLB)
     const hatBtn = page.locator('#toolbar-accessories [data-accessory="hat"]');
     const glassesBtn = page.locator('#toolbar-accessories [data-accessory="glasses"]');
+    const bagBtn = page.locator('#toolbar-accessories [data-accessory="bag"]');
     await expect(hatBtn).toHaveAttribute("aria-pressed", "true");
     await expect(glassesBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(bagBtn).toBeHidden();
 
     await hatBtn.click();
     await expect(hatBtn).toHaveAttribute("aria-pressed", "false");
@@ -275,7 +277,7 @@ test.describe("P0: First-screen 2D light load & Private 3D auth/leak prevention"
       const raw = window.localStorage.getItem("talking-xiangqian:v1");
       return raw ? JSON.parse(raw).accessories : null;
     });
-    expect(savedAccessories).toEqual({ hat: false, glasses: false });
+    expect(savedAccessories).toEqual({ hat: false, glasses: false, bag: true });
 
     // Simulate webglcontextlost -> graceful fallback to 2D
     await canvas.evaluate((el) => {
