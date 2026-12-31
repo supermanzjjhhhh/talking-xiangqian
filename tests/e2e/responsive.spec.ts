@@ -203,6 +203,7 @@ test.describe("P2: Responsive layout", () => {
     // Trigger risk escalation on mobile and verify both desktop & mobile risk hints + drawer badges stay in sync
     const qianyiMobile = page.locator('#action-strip-mobile [data-action="qianyi"]');
     await qianyiMobile.click();
+    await page.waitForTimeout(400);
     await qianyiMobile.click();
 
     const expectedRiskHint = await page.locator("#risk-hint").textContent();

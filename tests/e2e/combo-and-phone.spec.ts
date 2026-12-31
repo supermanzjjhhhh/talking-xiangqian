@@ -14,14 +14,15 @@ test.describe("P1: Combo floating meme feedback & quick-Q&A phone mode", () => {
     const headZone = page.locator("#char-rig .hit-zone.zone-head");
     await expect(headZone).toBeVisible();
 
-    // 4 rapid taps within 1.8s -> floating meme text with x3/x4
+    // 4 taps spaced 380ms apart (respects 350ms per-zone cooldown & stays within 1.8s combo window)
     for (let i = 0; i < 4; i++) {
       await headZone.click({ force: true });
+      await page.waitForTimeout(380);
     }
     await expect(page.locator("#fx-layer .fx-meme-text").first()).toBeVisible();
     await expect(page.locator("#fx-layer .fx-meme-text.is-combo-boost").first()).toBeVisible();
 
-    // 5th rapid tap -> triggers Red-Hot Rage (红温暴走 x5)
+    // 5th tap -> triggers Red-Hot Rage (红温暴走 x5)
     await headZone.click({ force: true });
     const rageMeme = page.locator("#fx-layer .fx-meme-text.is-rage").first();
     await expect(rageMeme).toBeVisible();
