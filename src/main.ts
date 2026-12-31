@@ -8,6 +8,13 @@ import {
   spawnMilkTeaRain,
   spawnTapBurst,
 } from "./particles";
+import {
+  applyResetToState,
+  createResetSnapshot,
+  createResetUndoController,
+  RESET_UNDO_TIMEOUT_MS,
+  restoreResetSnapshot,
+} from "./resetSnapshot";
 import "./style.css";
 import type {
   ChatApiResponse,
@@ -191,6 +198,12 @@ const micBarEls = Array.from(micBars.querySelectorAll("i"));
 const chatList = document.getElementById("chat-list") as HTMLDivElement;
 const chatCountLabel = document.getElementById("chat-count-label") as HTMLParagraphElement;
 const btnReset = document.getElementById("btn-reset") as HTMLButtonElement;
+const chatResetBar = document.getElementById("chat-reset-bar") as HTMLDivElement;
+const chatResetConfirmView = document.getElementById("chat-reset-confirm-view") as HTMLDivElement;
+const chatResetUndoView = document.getElementById("chat-reset-undo-view") as HTMLDivElement;
+const btnResetCancel = document.getElementById("btn-reset-cancel") as HTMLButtonElement;
+const btnResetConfirm = document.getElementById("btn-reset-confirm") as HTMLButtonElement;
+const btnResetUndo = document.getElementById("btn-reset-undo") as HTMLButtonElement;
 const btnCloseDrawer = document.getElementById("btn-close-drawer") as HTMLButtonElement;
 const btnDrawerDesktop = document.getElementById("btn-drawer-desktop") as HTMLButtonElement;
 const btnDrawerMobile = document.getElementById("btn-drawer-mobile") as HTMLButtonElement;
@@ -242,6 +255,8 @@ let activeCodexCategory = "全部";
 let codexQuery = "";
 const lastActionAtByKey = new Map<string, number>();
 const lastTouchAtByZone = new Map<TouchZone, number>();
+let resetBarMode: "hidden" | "confirm" | "undo" = "hidden";
+const resetUndo = createResetUndoController(RESET_UNDO_TIMEOUT_MS);
 
 function isInteractionBusy(): boolean {
   return interactionPhase !== "idle";
@@ -483,9 +498,50 @@ function syncDrawerUI(): void {
   appShell.classList.toggle("drawer-collapsed", persisted.drawerCollapsed);
 }
 
+function hideResetBar(): void {
+  resetBarMode = "hidden";
+  chatResetBar.classList.add("hidden");
+  chatResetConfirmView.classList.add("hidden");
+  chatResetUndoView.classList.add("hidden");
+  btnReset.setAttribute("aria-expanded", "false");
+}
+
+function clearActiveResetUndo(): void {
+  const hadUndo = resetUndo.clear();
+  if (hadUndo && resetBarMode === "undo") {
+    hideResetBar();
+  }
+}
+
+function showResetConfirmBar(): void {
+  resetUndo.clear();
+  resetBarMode = "confirm";
+  chatResetBar.dataset.mode = "confirm";
+  chatResetBar.classList.remove("hidden");
+  chatResetConfirmView.classList.remove("hidden");
+  chatResetUndoView.classList.add("hidden");
+  btnReset.setAttribute("aria-expanded", "true");
+}
+
+function showResetUndoBar(): void {
+  resetBarMode = "undo";
+  chatResetBar.dataset.mode = "undo";
+  chatResetBar.classList.remove("hidden");
+  chatResetConfirmView.classList.add("hidden");
+  chatResetUndoView.classList.remove("hidden");
+  btnReset.setAttribute("aria-expanded", "false");
+}
+
+function collapseResetConfirmIfOpen(): void {
+  if (resetBarMode === "confirm") {
+    hideResetBar();
+  }
+}
+
 function appendMessage(
   msg: Omit<UiMessage, "id" | "timestamp"> & { timestamp?: number },
 ): UiMessage {
+  clearActiveResetUndo();
   const entry: UiMessage = {
     id: makeId(),
     timestamp: msg.timestamp ?? Date.now(),
@@ -1232,6 +1288,9 @@ function renderStarterPrompts(): void {
 
 // ---------- Mobile Drawer ----------
 function setMobileDrawer(open: boolean): void {
+  if (!open) {
+    collapseResetConfirmIfOpen();
+  }
   appShell.classList.toggle("mobile-drawer-open", open);
   drawerBackdrop.classList.toggle("hidden", !open);
 }
@@ -1299,11 +1358,15 @@ function bindEvents(): void {
 
   btnDrawerDesktop.addEventListener("click", () => {
     persisted.drawerCollapsed = !persisted.drawerCollapsed;
+    if (persisted.drawerCollapsed) {
+      collapseResetConfirmIfOpen();
+    }
     syncDrawerUI();
     saveState(persisted);
   });
   btnDrawerMobile.addEventListener("click", () => setMobileDrawer(true));
   btnCloseDrawer.addEventListener("click", () => {
+    collapseResetConfirmIfOpen();
     if (window.innerWidth < 1080) {
       setMobileDrawer(false);
     } else {
@@ -1315,6 +1378,19 @@ function bindEvents(): void {
   drawerBackdrop.addEventListener("click", () => setMobileDrawer(false));
 
   btnReset.addEventListener("click", () => {
+    if (resetBarMode === "confirm") {
+      hideResetBar();
+      return;
+    }
+    showResetConfirmBar();
+  });
+
+  btnResetCancel.addEventListener("click", () => {
+    hideResetBar();
+  });
+
+  btnResetConfirm.addEventListener("click", () => {
+    const snapshot = createResetSnapshot(persisted);
     chatSessionEpoch += 1;
     lastActionAtByKey.clear();
     lastTouchAtByZone.clear();
@@ -1323,16 +1399,41 @@ function bindEvents(): void {
     endLipSync();
     setTypingBubble(false);
     setInteractionPhase("idle");
-    persisted.mood = 65;
-    persisted.blockRisk = 15;
-    persisted.messages = [];
-    persisted.lastRejectedMsg = "前姨在干嘛呢？";
+    applyResetToState(persisted);
     syncMeters();
     setEmotion("idle");
     updateSpeechBubble("又重新开始了。你就是太闲。", null);
     appendMessage({ role: "system", content: "状态与对话已重置" });
     appendMessage({ role: "assistant", content: "又重新开始了。你就是太闲。", emotion: "idle" });
     saveState(persisted);
+    resetUndo.arm(snapshot, () => {
+      if (resetBarMode === "undo") {
+        hideResetBar();
+      }
+    });
+    showResetUndoBar();
+  });
+
+  btnResetUndo.addEventListener("click", () => {
+    const snapshot = resetUndo.consume();
+    if (!snapshot) {
+      hideResetBar();
+      return;
+    }
+    restoreResetSnapshot(persisted, snapshot);
+    persisted.messages = persisted.messages.map((m) =>
+      m.status === "sending" ? { ...m, status: "failed" } : m,
+    );
+    syncMeters();
+    renderChatList();
+    const lastAssistant = [...persisted.messages]
+      .reverse()
+      .find((m) => m.role === "assistant");
+    if (lastAssistant) {
+      updateSpeechBubble(lastAssistant.content, lastAssistant.meta ?? null);
+    }
+    saveState(persisted);
+    hideResetBar();
   });
 
   codexSearch.addEventListener("input", () => {
@@ -1348,6 +1449,7 @@ function bindEvents(): void {
     if (ev.key === "Escape") {
       if (!codexModal.classList.contains("hidden")) closeCodexModal();
       else if (!voicePopover.classList.contains("hidden")) toggleVoicePopover(false);
+      else if (resetBarMode === "confirm") hideResetBar();
       else if (appShell.classList.contains("mobile-drawer-open")) setMobileDrawer(false);
     }
   });
